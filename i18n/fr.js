@@ -515,4 +515,8 @@
       "Your links stop working at this domain. They keep working at their other addresses.": "Vos liens ne fonctionnent plus sur ce domaine. Ils fonctionnent toujours sur leurs autres adresses.",
       "Language": "Langue",
       "The language of FreeView on the web on this device: this editor, the home page and shared links you open.": "La langue de FreeView sur le web sur cet appareil : cet éditeur, la page d’accueil et les liens partagés que vous ouvrez.",
+      "Aurora": "Aurore",
+      "Mesh Gradient": "Dégradé maillé",
+      "Waves": "Vagues",
+      "Spotlight": "Projecteur",
 };

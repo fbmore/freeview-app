@@ -347,6 +347,17 @@
   #coverpick input[type=range] { width: 100%; margin-top: 12px; accent-color: var(--accent); }
   .row.end .spacer { flex: 1; }
   .bgrow { display: flex; align-items: center; gap: 12px; }
+  .shaders { display: flex; gap: 10px; overflow-x: auto; padding: 4px 4px 12px; margin: 0 -4px; scrollbar-width: none; }
+  .shaderchoice { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  .shaderchoice .sw { position: relative; display: block; width: 88px; height: 55px; border-radius: 8px; overflow: hidden; background: #2a2a2e; outline: 1px solid oklch(1 0 0 / .1); outline-offset: -1px; transition: transform .15s ease-out; }
+  .shaderchoice .sw .fv { padding: 0; }
+  .shaderchoice .sw .fv > :not(canvas) { display: none; }
+  .shaderchoice .sw.none::after { content: ''; position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid oklch(1 0 0 / .45); background: linear-gradient(135deg, transparent 46%, oklch(1 0 0 / .45) 46% 54%, transparent 54%); }
+  .shaderchoice.on .sw { outline: 2px solid currentColor; outline-offset: 2px; }
+  .shaderchoice:active .sw { transform: scale(.96); }
+  .shaderchoice .lb { font-size: 11px; opacity: .7; }
+  .shaderchoice.on .lb { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .shaderchoice .sw { transition: none; } .shaderchoice:active .sw { transform: none; } }
   .mi-thumb.big { width: 88px; height: 55px; border-radius: 8px; }
   .btnrow { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 6px; align-items: center; }
   .btnrow input { min-width: 0; border: 0; border-radius: var(--r-sm); background: var(--raised); padding: 8px 10px; font-size: 14px; box-shadow: inset 0 0 0 1px var(--hairline); }

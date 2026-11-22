@@ -4,6 +4,9 @@
  *   kind: 'cover' | 'text'
  *   title, subtitle, body (Markdown; rendered with marked + DOMPurify when present)
  *   background: image URL (cover), images: [URL] (text slide, up to 4)
+ *   shader: 'aurora' | 'mesh' | 'waves' | 'glow' instead of a picture: a slow moving background in the theme's
+ *   own colours (its background, accent and text colour), as Live Stage's backdrops are. Still with Reduce
+ *   Motion or spec.still (a picture of the slide); one WebGL context draws every slide's on the page.
  *   logo: URL, person: { name, role, photo: URL }, contacts: [{ label, value, href }]
  *   qr: false to turn off the QR codes made from the web addresses in the text (a cover shows the first;
  *   a Magic slide up to four, side by side)
@@ -57,6 +60,7 @@
       max(var(--fv-pad-y), calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 3cqmin)) max(var(--fv-pad-x), calc(var(--safe-left, env(safe-area-inset-left, 0px)) + 3cqmin)); }
   .fv * { box-sizing: border-box; }
   .fv .bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
+  .fv .shader { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .fv .scrim { position: absolute; inset: 0; background: linear-gradient(to top, var(--fv-scrim) 0%, transparent 65%), linear-gradient(to bottom, var(--fv-scrim-top) 0%, transparent 30%); }
   .fv header, .fv main, .fv footer, .fv .cols { position: relative; }
   .fv header { display: flex; justify-content: var(--fv-justify); align-items: flex-start; min-height: 6cqmin; }
@@ -247,6 +251,139 @@
     if (footer && !footer.querySelector('.who, .qr, .buttons')) footer.remove();
   }
 
+  // Shader backgrounds: the same four looks as Live Stage's backdrops (StageBackdrop.swift), from the
+  // theme's background, accent and text colours. One hidden WebGL canvas draws each slide's frame and
+  // copies it into that slide's own canvas, so a page of many slides never runs out of contexts.
+  const SHADERS = { aurora: 0, mesh: 1, waves: 2, glow: 3 };
+  const FRAGMENT = `precision highp float;
+uniform vec2 res; uniform float time; uniform int style; uniform vec3 c0, c1, c2;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.02 + vec2(1.7, 9.2); a *= 0.5; }
+  return v;
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / res; uv.y = 1.0 - uv.y;
+  float aspect = res.x / res.y;
+  vec2 p = vec2(uv.x * aspect, uv.y);
+  float t = time;
+  vec3 bg = c0, accent = c1, text = c2;
+  vec3 second = mix(accent, text, 0.45);
+  float lum = dot(bg, vec3(0.299, 0.587, 0.114));
+  vec3 col;
+  if (style == 0) {
+    float n = fbm(vec2(p.x * 1.4 + t * 0.05, p.y * 2.0 - t * 0.03));
+    float band = smoothstep(0.25, 0.0, abs(uv.y - 0.32 - 0.18 * sin(p.x * 1.6 + t * 0.15 + n * 3.0)));
+    float band2 = smoothstep(0.2, 0.0, abs(uv.y - 0.55 - 0.12 * sin(p.x * 2.3 - t * 0.12 + n * 2.0)));
+    col = bg + accent * band * 0.55 + second * band2 * 0.35;
+  } else if (style == 1) {
+    vec2 a = vec2(0.3 + 0.2 * sin(t * 0.11), 0.3 + 0.15 * cos(t * 0.13)) * vec2(aspect, 1.0);
+    vec2 b = vec2(0.75 + 0.15 * cos(t * 0.09), 0.65 + 0.2 * sin(t * 0.1)) * vec2(aspect, 1.0);
+    vec2 c = vec2(0.6 + 0.25 * sin(t * 0.07 + 2.0), 0.15 + 0.1 * cos(t * 0.12)) * vec2(aspect, 1.0);
+    float wa = exp(-3.0 * distance(p, a)), wb = exp(-3.0 * distance(p, b)), wc = exp(-3.5 * distance(p, c));
+    vec3 dark = bg * (lum < 0.5 ? 1.0 : 0.85);
+    col = (dark * 0.6 + accent * wa + second * wb + mix(bg, accent, 0.5) * wc) / (0.6 + wa + wb + wc);
+  } else if (style == 2) {
+    float y = uv.y + 0.04 * sin(p.x * 3.0 + t * 0.4) + 0.02 * fbm(p * 2.0 + t * 0.05);
+    float lines = smoothstep(0.92, 1.0, 0.5 + 0.5 * sin(y * 60.0 + t * 0.6));
+    float fade = smoothstep(0.0, 0.5, uv.y) * smoothstep(1.0, 0.6, uv.y);
+    col = mix(bg, accent, lines * 0.45 * fade) + second * 0.06 * fbm(p * 3.0 + t * 0.1);
+  } else {
+    vec2 c = vec2(0.5 * aspect + 0.25 * sin(t * 0.08), 0.42 + 0.08 * cos(t * 0.1));
+    float g = exp(-1.6 * distance(p, c));
+    col = bg * 0.85 + accent * g * 0.45 + second * 0.08 * g;
+    col += (hash(uv * 900.0 + floor(t * 24.0)) - 0.5) * 0.035;
+  }
+  float v = smoothstep(1.25, 0.35, distance(uv, vec2(0.5)) * 1.4);
+  col *= mix(0.82, 1.0, v);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+  // Seconds in when a slide first shows (the opening frame of each look is its plainest), and the
+  // moment a still slide always shows.
+  const SHADER_START = 24;
+  let engine = null;
+  const shaded = new Set();
+  let ticking = false, lastFrame = 0;
+
+  function rgb(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return [0.04, 0.04, 0.05];
+    const v = parseInt(m[1], 16);
+    return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
+  }
+
+  function shaderEngine() {
+    if (engine !== null) return engine;
+    engine = false;
+    try {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'low-power' });
+      if (!gl) return engine;
+      const compile = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null; };
+      const vs = compile(gl.VERTEX_SHADER, 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }');
+      const fs = compile(gl.FRAGMENT_SHADER, FRAGMENT);
+      if (!vs || !fs) return engine;
+      const prog = gl.createProgram(); gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return engine;
+      gl.useProgram(prog);
+      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      const u = (n) => gl.getUniformLocation(prog, n);
+      engine = { canvas, gl, res: u('res'), time: u('time'), style: u('style'), c0: u('c0'), c1: u('c1'), c2: u('c2') };
+    } catch (e) { engine = false; }
+    return engine;
+  }
+
+  /// Registers a slide's shader canvas; drawShaders paints it (now, then about 30 times a second
+  /// while it's on a page and motion is allowed).
+  function shade(canvas, style, theme, still) {
+    const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    canvas.fv = { style, colors: [rgb(theme.background), rgb(theme.accent), rgb(theme.foreground)], still: still || reduce, born: performance.now(), drawn: false };
+    shaded.add(canvas);
+  }
+
+  function drawShaders(now) {
+    const e = shaderEngine();
+    if (!e) { shaded.clear(); return; }
+    let moving = false;
+    for (const canvas of [...shaded]) {
+      const s = canvas.fv;
+      // Gone from the page (a slide drawn again), or never put on one: forgotten.
+      if (!canvas.isConnected) { if (s.drawn || now - s.born > 5000) shaded.delete(canvas); continue; }
+      const box = canvas.parentElement || canvas;
+      // Half the slide's pixels (the looks are soft), at most 1280 wide.
+      const scale = Math.min(window.devicePixelRatio || 1, 2) * 0.5;
+      let w = Math.max(2, Math.round(box.clientWidth * scale)), h = Math.max(2, Math.round(box.clientHeight * scale));
+      if (w > 1280) { h = Math.round(h * 1280 / w); w = 1280; }
+      if (s.still && s.drawn && canvas.width === w && canvas.height === h) continue;
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      if (e.canvas.width !== w || e.canvas.height !== h) { e.canvas.width = w; e.canvas.height = h; }
+      const gl = e.gl;
+      gl.viewport(0, 0, w, h);
+      gl.uniform2f(e.res, w, h);
+      gl.uniform1f(e.time, SHADER_START + (s.still ? 0 : (now - s.born) / 1000));
+      gl.uniform1i(e.style, s.style);
+      gl.uniform3fv(e.c0, s.colors[0]); gl.uniform3fv(e.c1, s.colors[1]); gl.uniform3fv(e.c2, s.colors[2]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.drawImage(e.canvas, 0, 0);
+      s.drawn = true;
+      if (!s.still) moving = true;
+    }
+    if (moving && !ticking) {
+      ticking = true;
+      requestAnimationFrame(function tick(t) {
+        if (t - lastFrame >= 31) { lastFrame = t; drawShaders(t); }
+        if ([...shaded].some((c) => !c.fv.still)) requestAnimationFrame(tick); else ticking = false;
+      });
+    }
+  }
+
   function render(el, spec) {
     installCSS();
     const t = Object.assign({ mode: 'dark', background: '#0b0b0c', foreground: '#ffffff', accent: '#ffffff', font: 'system', align: 'left', titleScale: 1, bodyScale: 1, radius: 2 }, spec.theme || {});
@@ -367,8 +504,16 @@
         else focus(items, i);
       }));
     }
+    if (spec.shader in SHADERS && !hasBg) {
+      const canvas = document.createElement('canvas');
+      canvas.className = 'shader';
+      canvas.setAttribute('aria-hidden', 'true');
+      root.prepend(canvas);
+      shade(canvas, SHADERS[spec.shader], t, !!spec.still);
+    }
     el.innerHTML = '';
     el.appendChild(root);
+    drawShaders(performance.now());
     el.fvSync = spec.syncs && !cover ? syncMedia(root, shown, spec.fits || []) : null;
     return root;
   }
@@ -560,5 +705,5 @@
     });
   }
 
-  window.FV = { render, firstURL, allURLs, fonts: FONTS, focusPicture, unfocus, driveFocused, rects, setHidden };
+  window.FV = { render, shaders: Object.keys(SHADERS), firstURL, allURLs, fonts: FONTS, focusPicture, unfocus, driveFocused, rects, setHidden };
 })();

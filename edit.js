@@ -21,7 +21,7 @@
     qrcode: 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js',
     pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
     pdfWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
-    fvslide: '/fvslide.js?v=21',
+    fvslide: '/fvslide.js?v=22',
   };
   const scripts = {};
   const loadScript = (url) => scripts[url] || (scripts[url] = new Promise((ok, fail) => {
@@ -674,6 +674,9 @@
   }
   const tagOf = (path) => { const f = store.files.get(path); return f ? (f.tag || f.url) : ''; };
 
+  /** A cover's moving backgrounds (the apps' SlideShader, drawn by fvslide.js), in the apps' order. */
+  const SHADERS = [['aurora', 'Aurora'], ['mesh', 'Mesh Gradient'], ['waves', 'Waves'], ['glow', 'Spotlight']];
+
   /** A Magic slide or cover, resolved the way the apps do (CustomSlides.spec) for fvslide.js. */
   /** `ref`, when given, stands in for `store.src` (a link's export swaps each file for a placeholder). */
   async function resolveSpec(folder, slide, ref) {
@@ -694,6 +697,8 @@
       return src(`${folder}/${S.posterPath(entry)}`);
     };
     if (slide.kind === 'cover' && slide.background) { const bg = await picture(slide.background); if (bg) spec.background = bg; }
+    // A moving background in the style's colours (the apps' SlideShader); a picture, when there's one, wins.
+    if (slide.kind === 'cover' && !slide.background && SHADERS.some(([k]) => k === slide.shader)) spec.shader = slide.shader;
     if (slide.kind === 'text') {
       if (slide.align) spec.align = slide.align;
       if (slide.split) spec.split = slide.split;
@@ -1126,7 +1131,9 @@
         ${images.length && hasBody ? `<label class="field inline"><span>${T('Text Column')}</span><select id="f-split">${[['', T('Auto')], ['0.3', '30%'], ['0.4', '40%'], ['0.5', '50%'], ['0.6', '60%']].map(([v, l]) => `<option value="${v}" ${String(s.split || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
         <p class="foot">${T('The slide arranges itself: a title on its own becomes the hero, pictures on their own fill the slide, and text sits beside pictures.')}</p></section>`);
     } else {
+      const shaderOn = (k) => (k ? !s.background && s.shader === k : !s.background && !s.shader);
       sections.push(`<section class="sect"><h3>${T('Background')}</h3>
+        <div class="shaders">${[['', 'None']].concat(SHADERS).map(([k, l]) => `<button type="button" class="shaderchoice${shaderOn(k) ? ' on' : ''}" data-shader="${k}" aria-pressed="${shaderOn(k)}"><span class="sw"></span><span class="lb">${T(l)}</span></button>`).join('')}</div>
         <div class="bgrow"><span class="mi-thumb big" id="bgthumb"></span><div class="row wrap"><button type="button" class="btn small" id="bgpick">${T(s.background ? 'Replace…' : 'Choose Picture…')}</button>${s.background ? `<button type="button" class="btn small ghost danger" id="bgdrop">${T('Remove')}</button>` : ''}</div></div></section>`);
     }
     const contactRows = CONTACT_ORDER.filter((k) => (P.contacts[k] || '').trim()).map((k) => sw('c:' + k, T(CONTACT_LABEL[k]), (s.contacts || []).includes(k), false, P.contacts[k]));
@@ -1198,6 +1205,13 @@
       await store.putFile(`${deck.folder}/${name}`, f); s.background = name;
     }).then(() => saveCustom(info, true)));
     const drop = $('#bgdrop', panel); if (drop) drop.onclick = () => { delete s.background; saveCustom(info, true); };
+    // Shader backgrounds: each tile is the look itself, drawn by fvslide.js in this presentation's colours.
+    const shaderTheme = Object.assign({}, THEME_DEFAULT, deck.style && deck.style.theme);
+    $$('.shaderchoice', panel).forEach((b) => {
+      const k = b.dataset.shader, swatch = $('.sw', b);
+      if (k) slideLibs().then(() => FV.render(swatch, { kind: 'cover', title: '', shader: k, qr: false, theme: shaderTheme })).catch(() => {}); else swatch.classList.add('none');
+      b.onclick = () => { if (k) s.shader = k; else delete s.shader; delete s.background; saveCustom(info, true); };
+    });
     // Buttons: a label and a web address, under the text (beside the QR codes).
     const bsave = debounce(() => saveCustom(info), 700);
     $$('[data-bl]', panel).forEach((i) => (i.oninput = () => { s.buttons[+i.dataset.bl].label = i.value; bsave(); }));
