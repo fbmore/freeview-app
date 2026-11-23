@@ -250,6 +250,16 @@
     border-radius: 999px; background: var(--chip); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
     box-shadow: 0 0 0 1px var(--hairline), 0 8px 24px rgba(0,0,0,.3); }
   body.tour #tourbar { display: flex; }
+  /* Captions from the app's Edit by Transcript, in the presentation's style (sent with the commentary). */
+  #captions { position: fixed; z-index: 11; left: 50%; bottom: max(84px, calc(env(safe-area-inset-bottom) + 66px)); translate: -50% 0;
+    max-width: min(80vw, 900px); padding: .38em .7em; border-radius: var(--cap-radius, 12px); display: none; opacity: 0;
+    background: var(--cap-bg, rgba(0,0,0,.86)); color: var(--cap-fg, #fff); font: 600 clamp(15px, 3.4vmin, 34px)/1.25 var(--cap-font, system-ui);
+    text-align: center; text-wrap: balance; -webkit-font-smoothing: antialiased; pointer-events: none;
+    transition-property: opacity; transition-duration: 120ms; transition-timing-function: ease-out; }
+  #captions.on { opacity: 1; }
+  body.tour #captions { display: block; }
+  #captions .now { color: var(--cap-accent, inherit); }
+  #captions[data-bold] .now { font-weight: 800; }
   body.tour.paused .chrome { opacity: 1; pointer-events: auto; }
   .tb { width: 44px; height: 44px; flex: none; border: 0; padding: 0; border-radius: 50%; background: transparent; color: var(--fg);
     display: grid; place-items: center; cursor: pointer; transition-property: background-color, scale; transition-duration: 150ms; transition-timing-function: var(--ease); }
@@ -331,6 +341,7 @@
 <div id="stage" class="t-crossfade" aria-live="polite"></div>
 <div id="curtain"></div>
 <video id="cam" playsinline preload="metadata" aria-label="The presenter"></video>
+<div id="captions" aria-live="off"></div>
 <div id="tourbar" class="chrome">
   <button class="tb" id="playpause" aria-label="Pause">
     <svg class="play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>
@@ -1213,6 +1224,7 @@
     if (n !== markShown) { markShown = n; if (n !== index) go(n, true); }
     applyLayout(layoutAt(t));
     replay(n, t);
+    showCaption(t);
     if (!scrubbing) {
       const d = cam.duration || tour.duration || 1;
       $('#scrub').value = Math.round(1000 * t / d); $('#scrub').style.setProperty('--p', (100 * t / d) + '%');
@@ -1220,7 +1232,45 @@
     }
     raf = requestAnimationFrame(tick);
   }
+  // Captions: cues on the video's time ({s, e, w: [{t, s}]}), the word being said in the style's accent.
+  let captionShown = '';
+  function showCaption(t) {
+    const box = $('#captions'), cues = tour.captions || [];
+    let cue = null;
+    for (const c of cues) { if (c.s <= t + 0.001) cue = c; else break; }
+    if (!cue || t >= cue.e) { if (captionShown) { box.classList.remove('on'); captionShown = ''; } return; }
+    let now = -1;
+    cue.w.forEach((w, i) => { if (w.s <= t) now = i; });
+    const key = cue.s + '|' + now;
+    if (key === captionShown) return;
+    captionShown = key;
+    box.textContent = '';
+    cue.w.forEach((w, i) => {
+      if (i) box.append(' ');
+      const span = document.createElement('span');
+      span.textContent = w.t;
+      if (i === now) span.className = 'now';
+      box.append(span);
+    });
+    box.classList.add('on');
+  }
+  function styleCaptions() {
+    const st = tour.captionStyle, box = $('#captions');
+    if (!st) return;
+    const hex = (h, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); if (!m) return null; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+    const fonts = { system: 'system-ui, -apple-system, sans-serif', rounded: 'ui-rounded, "SF Pro Rounded", system-ui, sans-serif',
+      serif: 'ui-serif, "New York", Georgia, serif', mono: 'ui-monospace, "SF Mono", Menlo, monospace', avenir: '"Avenir Next", Avenir, system-ui, sans-serif' };
+    if (hex(st.background, .86)) box.style.setProperty('--cap-bg', hex(st.background, .86));
+    if (st.foreground) box.style.setProperty('--cap-fg', st.foreground);
+    // An accent the same as the text would hide the word being said: it's bolder instead.
+    if (st.accent && String(st.accent).toLowerCase() !== String(st.foreground).toLowerCase()) box.style.setProperty('--cap-accent', st.accent);
+    else box.dataset.bold = '1';
+    box.style.setProperty('--cap-font', fonts[st.font] || fonts.system);
+    box.style.setProperty('--cap-radius', `${Math.max(4, (st.radius || 2) / 100 * Math.min(innerWidth, innerHeight) * 1.2)}px`);
+  }
+
   function setupTour() {
+    styleCaptions();
     cam.src = tour.video;
     $('#tend').textContent = clock(tour.duration);
     cam.addEventListener('loadedmetadata', () => { if (cam.duration) $('#tend').textContent = clock(cam.duration); });
@@ -1413,6 +1463,7 @@
     $('#layouts').classList.remove('open');
     $('#tourend').classList.remove('on');
     document.body.classList.remove('tour', 'face-behind', 'paused');
+    $('#captions').classList.remove('on'); captionShown = '';
     for (const el of [cam, stage]) el.removeAttribute('style');
     resetReplay();
     appliedTemplate = null;
