@@ -289,6 +289,27 @@
   .pill.quiet { background: var(--chip); color: var(--fg); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 0 0 1px var(--hairline); }
   #cover .actions, #welcome .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
   #cover .actions .pill, #welcome .actions .pill { white-space: nowrap; }
+  /* ── embedded in another page (body.embed): fits a small frame without scrolling ── */
+  body.embed #welcome { justify-content: safe center; scrollbar-width: none; }
+  body.embed #welcome::-webkit-scrollbar { display: none; }
+  @media (max-height: 560px) {
+    body.embed #welcome { padding: 16px; }
+    body.embed #welcome .inner { gap: 14px; }
+    body.embed #welcome .avatar { width: 52px; height: 52px; }
+    body.embed #welcome .logo { max-height: 28px; }
+    body.embed #welcome .who { gap: 6px; }
+    body.embed #welcome .name { font-size: 14px; }
+    body.embed #welcome .quote { font-size: clamp(15px, 2.4vw, 19px); line-height: 1.35;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+    body.embed #welcome .err { margin-top: -8px; }
+    body.embed #cover { padding-bottom: 20px; }
+    body.embed #cover h1 { font-size: clamp(20px, 4vw, 30px); }
+    body.embed #cover p { margin-bottom: 14px; }
+    body.embed .pill { height: 44px; padding: 0 20px; font-size: 15px; }
+  }
+  @media (max-height: 320px) {
+    body.embed #welcome .who, body.embed #welcome .what, body.embed #cover small { display: none; }
+  }
   #present .dur { font-weight: 600; opacity: .6; font-variant-numeric: tabular-nums; }
   #browse[hidden] { display: none; }
 
@@ -399,6 +420,11 @@
   const API = 'https://freeview-views.fbmore.workers.dev';
   const id = decodeURIComponent(location.hash.slice(1)).trim();
   const $ = (s) => document.querySelector(s);
+  // Embedded in someone else's page (an <iframe>, like a YouTube video): it plays in its frame, goes
+  // full screen only from its button, never takes the page's focus, and links open a new tab.
+  const EMBED = (() => { try { return window.self !== window.top; } catch { return true; } })() || new URLSearchParams(location.search).has('embed');
+  if (EMBED) document.body.classList.add('embed');
+  const focusSoon = (el) => { if (!EMBED) el.focus({ preventScroll: true }); };
   const stage = $('#stage'), curtain = $('#curtain'), counter = $('#counter');
   const msg = $('#message');
 
@@ -477,7 +503,7 @@
       box.appendChild(action.firstChild); box.appendChild(form);
       if (wrong) { const err = document.createElement('div'); err.className = 'err'; err.textContent = T('That password isn’t right.'); box.appendChild(err); }
       action.appendChild(box);
-      setTimeout(() => form.querySelector('input').focus(), 50);
+      setTimeout(() => focusSoon(form.querySelector('input')), 50);
     } else {
       const btn = document.createElement('button'); btn.className = 'pill';
       btn.innerHTML = tour ? MIC + `${T('Watch with commentary')} <span class="dur">${clock(tour.duration)}</span>`
@@ -491,7 +517,7 @@
       } else {
         action.appendChild(btn);
       }
-      setTimeout(() => btn.focus({ preventScroll: true }), 50);
+      setTimeout(() => focusSoon(btn), 50);
     }
     $('#mark').hidden = !w.mark;
     msg.hidden = true;
@@ -511,7 +537,7 @@
   }
 
   function ended() {
-    show(T('This presentation has ended'), T('Shared links expire after a while, or the person who shared it stopped sharing. Ask them for a new link.') + `<br><br><a href="/">${T('What is FreeView?')}</a>`);
+    show(T('This presentation has ended'), T('Shared links expire after a while, or the person who shared it stopped sharing. Ask them for a new link.') + `<br><br><a href="/"${EMBED ? ' target="_blank" rel="noopener"' : ''}>${T('What is FreeView?')}</a>`);
   }
 
   const val = (f) => (f && f.value) || null;
@@ -616,7 +642,7 @@
                     name: sd.name, role: sd.role, photo: pic(sd.photo), logo: pic(sd.logo) }, 'present');
     } else {
       $('#cover').hidden = false;
-      $('#present').focus({ preventScroll: true });
+      focusSoon($('#present'));
     }
 
     // One view per browser session, however often it's reloaded.
@@ -1010,7 +1036,7 @@
     $('#cover').classList.add('gone');
     $('#welcome').classList.add('gone');
     setTimeout(() => { $('#cover').hidden = true; $('#welcome').hidden = true; }, 420);
-    fullscreen(true);
+    if (!EMBED) fullscreen(true);
     const sync = nodes[index].fvSync;
     if (sync) { sync.setMuted(!soundOn); sync.restart(); }
     const v = sync ? null : nodes[index].querySelector('video, audio');
