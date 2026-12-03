@@ -30,7 +30,7 @@
   .btn:focus-visible, .tile:focus-visible, .swatch:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 
   /* The cover: the shader full-bleed, the title as on a FreeView cover slide. */
-  .cover { position: relative; aspect-ratio: 16 / 9; width: 100%; border-radius: 16px; overflow: hidden; background: #000;
+  .cover { flex: none; position: relative; aspect-ratio: 16 / 9; width: 100%; border-radius: 16px; overflow: hidden; background: #000;
     box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 20px 50px rgba(0,0,0,.5); }
   .cover canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .cover .text { position: absolute; left: 7%; right: 35%; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: .6vw; }
@@ -57,6 +57,41 @@
   .tile span { display: block; padding: 7px 2px 0; font-size: 12.5px; color: var(--muted); }
   .tile[aria-current="true"] span { color: var(--fg); }
 
+  /* Picks: tick the looks to bring into FreeView, then copy the list for Claude. */
+  .cell { position: relative; }
+  .pick { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+    display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.45); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.7); opacity: .0; transition-property: opacity, scale, background-color; transition-duration: 150ms; transition-timing-function: var(--ease); }
+  .pick::after { content: ""; position: absolute; inset: -7px; }
+  .pick svg { width: 16px; height: 16px; opacity: .55; }
+  .cell:hover .pick, .pick:focus-visible, .pick[aria-pressed="true"] { opacity: 1; }
+  .pick:active { scale: 0.96; }
+  .pick[aria-pressed="true"] { background: var(--fg); color: #000; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+  .pick[aria-pressed="true"] svg { opacity: 1; }
+  .pick:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  @media (hover: none) { .pick { opacity: 1; } }
+  .cell.picked .tile span { color: var(--fg); }
+  .btn[aria-pressed="true"] { background: #2e2e35; box-shadow: inset 0 0 0 1px var(--fg); }
+
+  .tray { position: sticky; bottom: -28px; margin: 0 -24px -28px; padding: 14px 24px 18px; background: rgba(11,11,13,.86);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; z-index: 2; }
+  .tray .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .tray h4 { margin: 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tray h4 span { color: var(--muted); font-weight: 500; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 4px 0 4px; border-radius: 999px; background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; }
+  .chip canvas { width: 36px; height: 20px; border-radius: 999px; display: block; }
+  .chip button { width: 24px; height: 24px; border-radius: 50%; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; }
+  .chip button { position: relative; } .chip button::after { content: ""; position: absolute; inset: -8px; }
+  .chip button:hover { background: #2e2e35; color: var(--fg); }
+  .tray .row2 { display: flex; gap: 8px; }
+  .tray input[type=text] { flex: 1; min-width: 0; min-height: 36px; border-radius: 999px; padding: 0 14px; border: 0; background: var(--raised);
+    color: var(--fg); font: inherit; font-size: 13px; box-shadow: inset 0 0 0 1px var(--line); }
+  .tray input[type=text]::placeholder { color: var(--faint); }
+  .tray input[type=text]:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  .tray .empty { color: var(--muted); font-size: 12.5px; margin: 0; }
+
   /* Controls */
   aside { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 18px 18px 40px; display: flex; flex-direction: column; gap: 22px; }
   section h3 { margin: 0 0 10px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
@@ -80,7 +115,7 @@
   .slider output { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
   .slider input { grid-column: 1 / -1; width: 100%; accent-color: #fff; height: 22px; margin: 0; }
   .note { color: var(--faint); font-size: 12px; text-wrap: pretty; margin: 0; }
-  .toast { position: fixed; left: 50%; bottom: 24px; translate: -50% 12px; opacity: 0; background: var(--fg); color: #000; padding: 10px 16px;
+  .toast { position: fixed; left: 50%; bottom: 120px; translate: -50% 12px; opacity: 0; background: var(--fg); color: #000; padding: 10px 16px;
     border-radius: 999px; font-weight: 600; pointer-events: none; transition-property: opacity, translate; transition-duration: 200ms; transition-timing-function: var(--ease); }
   .toast.on { opacity: 1; translate: -50% 0; }
   @media (max-width: 860px) { .app { grid-template-columns: 1fr; height: auto; } aside { border-left: 0; border-top: 1px solid var(--line); } }
@@ -94,6 +129,7 @@
       <h1>Cover Shader Lab <span id="shaderName"></span></h1>
       <div class="actions">
         <button class="btn" id="pause" aria-pressed="false">Pause</button>
+        <button class="btn" id="pickCurrent" aria-pressed="false">Pick This Look</button>
         <button class="btn" id="random">Surprise Me</button>
         <button class="btn" id="png">Save PNG</button>
         <button class="btn primary" id="copy">Copy Settings</button>
@@ -119,6 +155,18 @@
       <button class="btn" id="reroll" hidden>New Variations</button>
     </div>
     <div class="grid" id="grid"></div>
+    <div class="tray" id="tray">
+      <div class="top">
+        <h4 id="trayTitle"></h4>
+        <div class="actions">
+          <button class="btn" id="clearPicks">Clear</button>
+          <button class="btn primary" id="sendPicks">Copy for Claude</button>
+        </div>
+      </div>
+      <p class="empty" id="trayEmpty">Tick the looks you want in FreeView (the circle on each tile, or Pick This Look for the cover as you’ve tuned it). Each pick keeps its settings. Then Copy for Claude and paste it into the chat or your Claudster queue.</p>
+      <div class="chips" id="chips"></div>
+      <div class="row2" id="noteRow"><input type="text" id="pickNote" placeholder="Anything to add? e.g. “Plasma for covers only, slower”" aria-label="Note for Claude"></div>
+    </div>
   </div>
 
   <aside>
@@ -678,23 +726,109 @@ function buildGrid() {
     ? LOOKS.map((l, i) => ({ label: l.name + (l.isNew === false ? '' : ' · new'), st: { ...state, style: i } }))
     : variations.map((v, i) => ({ label: 'Variation ' + (i + 1), st: v }));
   items.forEach((it) => {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
     const b = document.createElement('button');
     b.className = 'tile';
     b.innerHTML = '<canvas width="384" height="216"></canvas><span></span>';
     b.querySelector('span').textContent = it.label;
+    const pk = document.createElement('button');
+    pk.className = 'pick';
+    pk.innerHTML = CHECK;
+    pk.addEventListener('click', () => togglePick(it.st, mode === 'evolve' ? it.label : null));
+    cell.append(b, pk);
     b.addEventListener('click', () => {
       if (mode === 'all') state.style = it.st.style;
       else Object.assign(state, { ...it.st, showText: state.showText, serif: state.serif });
       sync();
     });
-    b._st = it.st;
-    grid.appendChild(b);
+    cell._st = it.st;
+    grid.appendChild(cell);
   });
   markCurrent();
 }
 function markCurrent() {
-  [...grid.children].forEach((b) => b.setAttribute('aria-current', String(mode === 'all' && b._st.style === state.style)));
+  [...grid.children].forEach((c) => {
+    c.querySelector('.tile').setAttribute('aria-current', String(mode === 'all' && c._st.style === state.style));
+    const on = isPicked(c._st);
+    c.classList.toggle('picked', on);
+    const pk = c.querySelector('.pick');
+    pk.setAttribute('aria-pressed', String(on));
+    pk.setAttribute('aria-label', (on ? 'Unpick ' : 'Pick ') + LOOKS[c._st.style].name);
+  });
+  const cur = picks.find((p) => p.style === state.style);
+  $('#pickCurrent').setAttribute('aria-pressed', String(!!cur && sameLook(cur, state)));
+  $('#pickCurrent').textContent = !cur ? 'Pick This Look' : sameLook(cur, state) ? 'Picked' : 'Update Pick';
 }
+
+// ── Picks: one per look, with the settings it was picked with; kept in this browser ─────
+const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+const PICK_KEYS = ['scale', 'intensity', 'detail', 'speed', 'angle', 'calm', 'vignette', 'grain', 'seed'];
+let picks = [];
+try { picks = JSON.parse(localStorage.getItem('fv-shader-picks') || '[]'); } catch { picks = []; }
+const snap = (st, from) => ({ style: st.style, name: LOOKS[st.style].name, colors: st.colors.slice(), autoSecond: st.autoSecond,
+  ...Object.fromEntries(PICK_KEYS.map((k) => [k, +(+st[k]).toFixed(3)])), from: from || undefined });
+const sameLook = (a, b) => PICK_KEYS.every((k) => Math.abs(a[k] - b[k]) < 1e-3);
+// In Every Shader a tile is the look itself (picked whatever its settings); a variation is picked only with its own settings.
+const isPicked = (st) => picks.some((p) => p.style === st.style && (mode === 'all' || sameLook(p, st)));
+function togglePick(st, from) {
+  const i = picks.findIndex((p) => p.style === st.style);
+  if (i >= 0 && (mode === 'all' || sameLook(picks[i], st))) { picks.splice(i, 1); toast('Unpicked ' + LOOKS[st.style].name); }
+  else if (i >= 0) { picks[i] = snap(st, from); toast('Pick updated: ' + LOOKS[st.style].name); }
+  else { picks.push(snap(st, from)); toast('Picked ' + LOOKS[st.style].name); }
+  savePicks();
+}
+function savePicks() {
+  try { localStorage.setItem('fv-shader-picks', JSON.stringify(picks)); } catch {}
+  renderTray(); markCurrent();
+}
+function renderTray() {
+  const n = picks.length;
+  $('#trayTitle').innerHTML = n ? `${n} picked <span>· to bring into FreeView</span>` : 'Pick the looks you want';
+  $('#trayEmpty').hidden = n > 0;
+  $('#noteRow').hidden = n === 0;
+  $('#sendPicks').disabled = n === 0; $('#clearPicks').hidden = n === 0;
+  const chips = $('#chips'); chips.innerHTML = '';
+  picks.forEach((p, i) => {
+    const c = document.createElement('span'); c.className = 'chip';
+    c.innerHTML = '<canvas width="72" height="40"></canvas><b style="font-weight:500"></b><button aria-label="Remove">×</button>';
+    c.querySelector('b').textContent = p.name;
+    c.querySelector('canvas').onclick = () => { Object.assign(state, { ...p, colors: p.colors.slice() }); delete state.name; delete state.from; sync(); };
+    c.querySelector('canvas').style.cursor = 'pointer';
+    c.querySelector('button').onclick = () => { picks.splice(i, 1); savePicks(); };
+    c._p = p; chips.appendChild(c);
+  });
+}
+function pickMessage() {
+  const lines = picks.map((p, i) => {
+    const s = PICK_KEYS.map((k) => `${k} ${k === 'angle' ? Math.round(p[k]) + '°' : p[k]}`).join(', ');
+    return `${i + 1}. ${p.name} (style ${p.style}${p.from ? ', ' + p.from : ''}): ${s}. Tried with ${p.colors.join(' ')}${p.autoSecond ? ', second accent derived' : ''}.`;
+  });
+  const note = $('#pickNote').value.trim();
+  return [
+    `From the Cover Shader Lab (lab/cover-shaders.html, branch shader-lab), integrate these ${picks.length} looks as cover/slide backgrounds in FreeView: the app (SlideShader / StageBackdrop) and the web viewer (fvslide.js), driven by each deck's brand colours.`,
+    '', ...lines,
+    ...(note ? ['', 'Note: ' + note] : []),
+    '', 'Settings as JSON:', JSON.stringify(picks.map(({ from, ...p }) => p)),
+  ].join('\n');
+}
+$('#pickCurrent').onclick = () => {
+  const cur = picks.find((p) => p.style === state.style);
+  if (cur && sameLook(cur, state)) { picks = picks.filter((p) => p !== cur); toast('Unpicked ' + LOOKS[state.style].name); }
+  else if (cur) { Object.assign(cur, snap(state)); toast('Pick updated: ' + LOOKS[state.style].name); }
+  else { picks.push(snap(state)); toast('Picked ' + LOOKS[state.style].name); }
+  savePicks();
+};
+$('#clearPicks').onclick = () => { picks = []; savePicks(); toast('Picks cleared'); };
+$('#sendPicks').onclick = async () => {
+  const text = pickMessage();
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select();
+    try { ok = document.execCommand('copy'); } catch {} t.remove();
+  }
+  toast(ok ? `Copied ${picks.length} picks: paste them to Claude` : 'Couldn’t copy');
+};
 function setMode(m) {
   mode = m;
   $('#modeAll').setAttribute('aria-pressed', String(m === 'all'));
@@ -837,6 +971,11 @@ function renderOnce(now = performance.now()) {
       draw(b._st, cv.width, cv.height, clock, false);
       cv.getContext('2d').drawImage(main, 0, H - cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height);
     }
+    for (const c of $('#chips').children) {
+      const cv = c.querySelector('canvas');
+      draw(c._p, cv.width, cv.height, clock, false);
+      cv.getContext('2d').drawImage(main, 0, H - cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height);
+    }
   }
   draw(state, W, H, clock, false);
   if (now - lastRead > 400) { lastRead = now; readability(W, H); }
@@ -872,6 +1011,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 buildGrid();
+renderTray();
 sync();
 requestAnimationFrame(loop);
 })();
