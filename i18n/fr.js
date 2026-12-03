@@ -519,4 +519,13 @@
       "Mesh Gradient": "Dégradé maillé",
       "Waves": "Vagues",
       "Spotlight": "Projecteur",
+      "Grain Gradient": "Dégradé granuleux",
+      "Plasma": "Plasma",
+      "Lava": "Lave",
+      "Caustics": "Caustiques",
+      "Paper Cut": "Papier découpé",
+      "Halftone": "Trame",
+      "Dither": "Tramage",
+      "Mosaic": "Mosaïque",
+      "Confetti": "Confettis",
 };

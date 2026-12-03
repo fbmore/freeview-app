@@ -4,7 +4,8 @@
  *   kind: 'cover' | 'text'
  *   title, subtitle, body (Markdown; rendered with marked + DOMPurify when present)
  *   background: image URL (cover), images: [URL] (text slide, up to 4)
- *   shader: 'aurora' | 'mesh' | 'waves' | 'glow' instead of a picture: a slow moving background in the theme's
+ *   shader: 'aurora' | 'mesh' | 'waves' | 'glow' | 'confetti' | 'mosaic' | 'dither' | 'grain' | 'halftone' | 'lava' |
+ *   'plasma' | 'papercut' | 'caustics' instead of a picture: a slow moving background in the theme's
  *   own colours (its background, accent and text colour), as Live Stage's backdrops are. Still with Reduce
  *   Motion or spec.still (a picture of the slide); one WebGL context draws every slide's on the page.
  *   logo: URL, person: { name, role, photo: URL }, contacts: [{ label, value, href }]
@@ -254,10 +255,34 @@
   // Shader backgrounds: the same four looks as Live Stage's backdrops (StageBackdrop.swift), from the
   // theme's background, accent and text colours. One hidden WebGL canvas draws each slide's frame and
   // copies it into that slide's own canvas, so a page of many slides never runs out of contexts.
-  const SHADERS = { aurora: 0, mesh: 1, waves: 2, glow: 3 };
+  // Shader backgrounds, from the theme's background, accent and text colours (the second colour is
+  // the accent mixed toward the text, as the app does). Mesh, Waves and Spotlight are Live Stage's
+  // backdrops (StageBackdrop.swift); the others come from the Cover Shader Lab
+  // (freeview-app lab/cover-shaders.html), each with the settings it was picked with. SlideShader.metal
+  // draws the same looks for the app's Background tiles: keep the two in step. One hidden WebGL canvas
+  // draws each slide's frame and copies it into that slide's own canvas, so a page of many slides
+  // never runs out of contexts.
+  //   look: [style, scale, colour amount, detail, speed, angle°, calm behind the title, vignette, grain, seed]
+  const SHADERS = {
+    aurora:   [0,    1.9,  0.36, 0.31, 0.9,  -180, 1, 1,    0.21, 6.54],
+    mesh:     [101,  1, 1, 0, 1, 0, 0, 0, 0, 0],
+    waves:    [102,  1, 1, 0, 1, 0, 0, 0, 0, 0],
+    glow:     [103,  1, 1, 0, 1, 0, 0, 0, 0, 0],
+    confetti: [30,   2.21, 1.157, 0.37, 0.89, -122, 1, 0.5,  0,    8.97],
+    mosaic:   [35,   0.3,  0.16, 0.31, 0.9,  -180, 1, 1,    0.21, 6.54],
+    dither:   [15,   1.9,  0.93, 0.31, 0.9,  95,   1, 1,    0.21, 6.54],
+    grain:    [5,    1.27, 0.93, 0.31, 1.23, 95,   1, 0.58, 0.21, 3.19],
+    halftone: [6,    0.57, 0.07, 0.55, 1.91, 32,   1, 0.39, 0.21, 3.778],
+    lava:     [13,   1,    1,    0.55, 1.91, 32,   1, 0.39, 0.21, 3.778],
+    plasma:   [18,   1,    1,    0.55, 1.91, 32,   1, 0.39, 0.21, 3.778],
+    papercut: [26,   1,    1,    0.55, 1.91, 32,   1, 0.39, 0.21, 3.778],
+    caustics: [29,   1,    1,    0.55, 0.64, 32,   1, 0.39, 0.21, 3.778],
+  };
   const FRAGMENT = `precision highp float;
 uniform vec2 res; uniform float time; uniform int style; uniform vec3 c0, c1, c2;
+uniform float scale, intensity, detail, angle, calm, vignette, grain, seed;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec2 hash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
@@ -267,6 +292,25 @@ float fbm(vec2 p) {
   for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.02 + vec2(1.7, 9.2); a *= 0.5; }
   return v;
 }
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+float bandOf(float t, float w) {
+  t = fract(t);
+  float v = mix(1.0, 0.30, smoothstep(0.12, 0.39, t));
+  v = mix(v, 1.0, smoothstep(0.39 - w, 0.39 + w, t));
+  v = mix(v, 0.22, smoothstep(0.48 - w, 0.48 + w, t));
+  return mix(v, 1.0, smoothstep(0.62 - w, 0.62 + w, t));
+}
+float bayer4(vec2 p) {
+  vec2 q = mod(floor(p), 4.0);
+  float i = q.x + q.y * 4.0;
+  // 4×4 Bayer matrix, row by row
+  float m = 0.0;
+  if (i < 0.5) m = 0.0; else if (i < 1.5) m = 8.0; else if (i < 2.5) m = 2.0; else if (i < 3.5) m = 10.0;
+  else if (i < 4.5) m = 12.0; else if (i < 5.5) m = 4.0; else if (i < 6.5) m = 14.0; else if (i < 7.5) m = 6.0;
+  else if (i < 8.5) m = 3.0; else if (i < 9.5) m = 11.0; else if (i < 10.5) m = 1.0; else if (i < 11.5) m = 9.0;
+  else if (i < 12.5) m = 15.0; else if (i < 13.5) m = 7.0; else if (i < 14.5) m = 13.0; else m = 5.0;
+  return (m + 0.5) / 16.0;
+}
 void main() {
   vec2 uv = gl_FragCoord.xy / res; uv.y = 1.0 - uv.y;
   float aspect = res.x / res.y;
@@ -275,32 +319,144 @@ void main() {
   vec3 bg = c0, accent = c1, text = c2;
   vec3 second = mix(accent, text, 0.45);
   float lum = dot(bg, vec3(0.299, 0.587, 0.114));
-  vec3 col;
-  if (style == 0) {
-    float n = fbm(vec2(p.x * 1.4 + t * 0.05, p.y * 2.0 - t * 0.03));
-    float band = smoothstep(0.25, 0.0, abs(uv.y - 0.32 - 0.18 * sin(p.x * 1.6 + t * 0.15 + n * 3.0)));
-    float band2 = smoothstep(0.2, 0.0, abs(uv.y - 0.55 - 0.12 * sin(p.x * 2.3 - t * 0.12 + n * 2.0)));
-    col = bg + accent * band * 0.55 + second * band2 * 0.35;
-  } else if (style == 1) {
-    vec2 a = vec2(0.3 + 0.2 * sin(t * 0.11), 0.3 + 0.15 * cos(t * 0.13)) * vec2(aspect, 1.0);
-    vec2 b = vec2(0.75 + 0.15 * cos(t * 0.09), 0.65 + 0.2 * sin(t * 0.1)) * vec2(aspect, 1.0);
-    vec2 c = vec2(0.6 + 0.25 * sin(t * 0.07 + 2.0), 0.15 + 0.1 * cos(t * 0.12)) * vec2(aspect, 1.0);
-    float wa = exp(-3.0 * distance(p, a)), wb = exp(-3.0 * distance(p, b)), wc = exp(-3.5 * distance(p, c));
-    vec3 dark = bg * (lum < 0.5 ? 1.0 : 0.85);
-    col = (dark * 0.6 + accent * wa + second * wb + mix(bg, accent, 0.5) * wc) / (0.6 + wa + wb + wc);
-  } else if (style == 2) {
-    float y = uv.y + 0.04 * sin(p.x * 3.0 + t * 0.4) + 0.02 * fbm(p * 2.0 + t * 0.05);
-    float lines = smoothstep(0.92, 1.0, 0.5 + 0.5 * sin(y * 60.0 + t * 0.6));
-    float fade = smoothstep(0.0, 0.5, uv.y) * smoothstep(1.0, 0.6, uv.y);
-    col = mix(bg, accent, lines * 0.45 * fade) + second * 0.06 * fbm(p * 3.0 + t * 0.1);
-  } else {
-    vec2 c = vec2(0.5 * aspect + 0.25 * sin(t * 0.08), 0.42 + 0.08 * cos(t * 0.1));
-    float g = exp(-1.6 * distance(p, c));
-    col = bg * 0.85 + accent * g * 0.45 + second * 0.08 * g;
-    col += (hash(uv * 900.0 + floor(t * 24.0)) - 0.5) * 0.035;
+  vec3 col = bg;
+  if (style > 100) {
+    if (style == 101) {
+      vec2 a = vec2(0.3 + 0.2 * sin(t * 0.11), 0.3 + 0.15 * cos(t * 0.13)) * vec2(aspect, 1.0);
+      vec2 b = vec2(0.75 + 0.15 * cos(t * 0.09), 0.65 + 0.2 * sin(t * 0.1)) * vec2(aspect, 1.0);
+      vec2 c = vec2(0.6 + 0.25 * sin(t * 0.07 + 2.0), 0.15 + 0.1 * cos(t * 0.12)) * vec2(aspect, 1.0);
+      float wa = exp(-3.0 * distance(p, a)), wb = exp(-3.0 * distance(p, b)), wc = exp(-3.5 * distance(p, c));
+      vec3 dark = bg * (lum < 0.5 ? 1.0 : 0.85);
+      col = (dark * 0.6 + accent * wa + second * wb + mix(bg, accent, 0.5) * wc) / (0.6 + wa + wb + wc);
+    } else if (style == 102) {
+      float y = uv.y + 0.04 * sin(p.x * 3.0 + t * 0.4) + 0.02 * fbm(p * 2.0 + t * 0.05);
+      float lines = smoothstep(0.92, 1.0, 0.5 + 0.5 * sin(y * 60.0 + t * 0.6));
+      float fade = smoothstep(0.0, 0.5, uv.y) * smoothstep(1.0, 0.6, uv.y);
+      col = mix(bg, accent, lines * 0.45 * fade) + second * 0.06 * fbm(p * 3.0 + t * 0.1);
+    } else {   // 103, Spotlight
+      vec2 c = vec2(0.5 * aspect + 0.25 * sin(t * 0.08), 0.42 + 0.08 * cos(t * 0.1));
+      float g = exp(-1.6 * distance(p, c));
+      col = bg * 0.85 + accent * g * 0.45 + second * 0.08 * g;
+      col += (hash(uv * 900.0 + floor(t * 24.0)) - 0.5) * 0.035;
+    }
+    float v = smoothstep(1.25, 0.35, distance(uv, vec2(0.5)) * 1.4);
+    col *= mix(0.82, 1.0, v);
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    return;
   }
+  // The lab's looks: pixel-sized details (dither cells, grain) are measured on a 1920-wide slide,
+  // so a thumbnail and a full screen show the same picture.
+  vec2 fc = vec2(uv.x, 1.0 - uv.y) * vec2(1920.0, 1920.0 / aspect);
+  vec2 c = (uv - 0.5) * vec2(aspect, 1.0);
+  vec2 q = rot(angle) * c / scale + seed * vec2(3.1, 1.7);
+  float k = intensity;
+  if (style == 0) {   // Aurora
+    vec2 a = rot(angle) * (p - vec2(0.5 * aspect, 0.5)) / scale + vec2(0.5 * aspect, 0.5);
+    float n = fbm(vec2(a.x * 1.4 + t * 0.05 + seed, a.y * 2.0 - t * 0.03));
+    float w = 0.6 + detail * 2.4;
+    float band = smoothstep(0.25, 0.0, abs(a.y - 0.32 - 0.18 * sin(a.x * 1.6 + t * 0.15 + n * w)));
+    float band2 = smoothstep(0.2, 0.0, abs(a.y - 0.55 - 0.12 * sin(a.x * 2.3 - t * 0.12 + n * w * 0.7)));
+    col = mix(bg, accent, band * 0.75 * k);
+    col = mix(col, second, band2 * 0.55 * k);
+  } else if (style == 5) {   // Grain Gradient
+    float g = dot(q - seed * vec2(3.1, 1.7), vec2(1.0, 0.0)) * 0.9 + 0.5 + 0.08 * sin(t * 0.2) + 0.15 * (fbm(q * 1.2 + t * 0.03) - 0.5);
+    float soft = 0.05 + detail * 0.45;
+    col = mix(bg, accent, smoothstep(0.5 - soft, 0.5 + soft, g) * k);
+    col = mix(col, second, smoothstep(0.95 - soft, 0.95 + soft, g) * k);
+    col += (hash(fc + floor(t * 12.0)) - 0.5) * 0.09;
+  } else if (style == 6) {   // Halftone
+    float cell = (0.025 + detail * 0.09) * scale;
+    vec2 g = rot(angle) * c / cell;
+    vec2 id = floor(g) + 0.5;
+    vec2 centre = id * cell; centre = rot(-angle) * centre;
+    float f = fbm((rot(angle) * centre) / scale * 1.6 + seed + t * 0.04);
+    float radius = smoothstep(0.3, 0.8, f) * 0.62;
+    float d = length(fract(g) - 0.5);
+    float dot_ = 1.0 - smoothstep(radius - 0.06, radius + 0.06, d);
+    col = mix(bg, mix(accent, second, smoothstep(0.5, 0.9, f)), dot_ * k);
+  } else if (style == 13) {   // Lava
+    float field = 0.0; vec3 tint = vec3(0.0); float wsum = 0.0;
+    for (int i = 0; i < 7; i++) {
+      float fi = float(i);
+      if (fi > 2.0 + detail * 5.0) break;
+      vec2 h = hash2(vec2(fi, seed * 3.0 + 2.0));
+      vec2 pos = vec2(0.5 * aspect + (h.x - 0.5) * aspect * 0.8 + 0.15 * sin(t * 0.21 + fi * 2.0),
+                      0.5 + (h.y - 0.5) * 0.7 + 0.2 * cos(t * 0.17 + fi * 1.3));
+      float r = (0.10 + 0.08 * hash(vec2(fi, 4.0))) * scale;
+      float w = r * r / max(dot(p - pos, p - pos), 1e-4);
+      field += w; tint += mix(accent, second, hash(vec2(fi, 8.0))) * w; wsum += w;
+    }
+    tint /= max(wsum, 1e-4);
+    float inside = smoothstep(0.85, 1.15, field);
+    col = mix(bg, tint, inside * k);
+    col = mix(col, mix(tint, text, 0.3), smoothstep(2.5, 6.0, field) * 0.35 * k);
+    col = mix(col, tint, smoothstep(0.3, 0.9, field) * (1.0 - inside) * 0.25 * k);
+  } else if (style == 15) {   // Dither
+    float px = max(2.0 + floor(detail * 10.0), 2.0 * 1920.0 / res.x);   // at least two real pixels a cell
+    vec2 cell = floor(fc / px);
+    vec2 cuv = cell * px / vec2(1920.0, 1920.0 / aspect); cuv.y = 1.0 - cuv.y;
+    vec2 cc = (cuv - 0.5) * vec2(aspect, 1.0);
+    float f = fbm(rot(angle) * cc / scale * 1.5 + seed + t * 0.03);
+    float th = bayer4(cell);
+    float on = step(th, smoothstep(0.25, 0.8, f) * k);
+    float on2 = step(th, smoothstep(0.6, 0.95, f) * k);
+    col = mix(bg, accent, on);
+    col = mix(col, second, on2);
+  } else if (style == 18) {   // Plasma
+    float v = sin(q.x * 3.0 + t) + sin(q.y * 4.0 - t * 0.7) + sin((q.x + q.y) * 3.0 + t * 0.5) + sin(length(q * mix(2.0, 8.0, detail)) + t);
+    v = v * 0.125 + 0.5;
+    col = mix(bg, accent, smoothstep(0.3, 0.7, v) * k);
+    col = mix(col, second, smoothstep(0.62, 0.95, v) * k);
+  } else if (style == 26) {   // Paper Cut
+    col = mix(bg, accent, 0.08 * k);
+    for (int i = 0; i < 8; i++) {
+      float fi = float(i);
+      if (fi > 2.0 + detail * 5.0) break;
+      float y = 0.2 + fi * (0.7 / (3.0 + detail * 5.0)) + 0.05 * sin(p.x * (2.0 + fi * 0.4) / scale + t * 0.2 + fi + seed) + 0.03 * (fbm(vec2(p.x * 2.0 + fi * 5.0, t * 0.05)) - 0.5);
+      float e = uv.y - y;
+      float m = smoothstep(0.0, 0.003, e);
+      vec3 tint = mix(bg, mix(accent, second, fi / 6.0), (0.3 + 0.1 * fi) * k);
+      col = mix(col * (1.0 - 0.3 * smoothstep(-0.05, 0.0, e) * (1.0 - m) * k), tint, m);
+    }
+  } else if (style == 29) {   // Caustics
+    vec2 pp = mod(q * mix(2.0, 6.0, detail), 6.28318) - 250.0;
+    vec2 i = pp; float cc = 1.0;
+    for (int n = 0; n < 5; n++) {
+      float tt = t * 0.3 * (1.0 - (3.5 / float(n + 1)));
+      i = pp + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+      cc += 1.0 / length(vec2(pp.x / (sin(i.x + tt) / 0.005), pp.y / (cos(i.y + tt) / 0.005)));
+    }
+    cc /= 5.0; cc = 1.17 - pow(cc, 1.4);
+    float v = clamp(pow(abs(cc), 8.0), 0.0, 1.0);
+    col = mix(bg, accent, (0.25 + 0.2 * fbm(q * 2.0 + t * 0.05)) * k);
+    col = mix(col, mix(second, text, 0.3), clamp(v * 1.5, 0.0, 1.0) * k);
+  } else if (style == 30) {   // Confetti
+    vec2 g = (p + vec2(0.0, -t * 0.05)) * mix(4.0, 12.0, detail) / scale;
+    vec2 id = floor(g);
+    vec2 h = hash2(id + seed);
+    vec2 f = fract(g) - 0.5 - (h - 0.5) * 0.5;
+    f = rot(h.x * 6.28 + t * (h.y - 0.5)) * f;
+    float shape = hash(id + 5.0) > 0.5 ? max(abs(f.x) / 0.28, abs(f.y) / 0.09) : length(f) / 0.14;
+    float on = (1.0 - smoothstep(0.85, 1.0, shape)) * step(0.25, hash(id + 9.0));
+    float pick = hash(id + 7.0);
+    vec3 tint = pick < 0.45 ? accent : (pick < 0.85 ? second : text);
+    col = mix(bg, tint, on * k);
+  } else if (style == 35) {   // Mosaic
+    float n = mix(6.0, 30.0, detail) / scale;
+    vec2 g = rot(angle) * c * n;
+    vec2 id = floor(g), f = fract(g);
+    float v = fbm(id * 0.12 + seed + t * 0.02);
+    vec3 tint = v < 0.42 ? bg : (v < 0.52 ? mix(bg, accent, 0.5) : (v < 0.62 ? accent : second));
+    float gap = step(0.06, min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y)));
+    col = mix(bg, mix(bg, tint, k), gap);
+  }
+  // Calm behind the title (a cover's text sits on the left).
+  float zone = smoothstep(0.75, 0.05, uv.x) * smoothstep(0.0, 0.25, uv.y) * smoothstep(1.0, 0.75, uv.y);
+  col = mix(col, bg, calm * zone);
+  // Vignette (darker on dark backgrounds, lighter on light ones) and film grain.
   float v = smoothstep(1.25, 0.35, distance(uv, vec2(0.5)) * 1.4);
-  col *= mix(0.82, 1.0, v);
+  col = mix(col, lum < 0.5 ? col * 0.7 : mix(col, vec3(1.0), 0.25), vignette * (1.0 - v));
+  col += (hash(fc * 0.731 + fract(t * 7.0) * 91.0) - 0.5) * grain * 0.18;
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
   // Seconds in when a slide first shows (the opening frame of each look is its plainest), and the
@@ -334,16 +490,18 @@ void main() {
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
       const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
       const u = (n) => gl.getUniformLocation(prog, n);
-      engine = { canvas, gl, res: u('res'), time: u('time'), style: u('style'), c0: u('c0'), c1: u('c1'), c2: u('c2') };
+      engine = { canvas, gl, res: u('res'), time: u('time'), style: u('style'), c0: u('c0'), c1: u('c1'), c2: u('c2'),
+        knobs: ['scale', 'intensity', 'detail', 'angle', 'calm', 'vignette', 'grain', 'seed'].map(u) };
     } catch (e) { engine = false; }
     return engine;
   }
 
   /// Registers a slide's shader canvas; drawShaders paints it (now, then about 30 times a second
   /// while it's on a page and motion is allowed).
-  function shade(canvas, style, theme, still) {
+  function shade(canvas, look, theme, still) {
     const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    canvas.fv = { style, colors: [rgb(theme.background), rgb(theme.accent), rgb(theme.foreground)], still: still || reduce, born: performance.now(), drawn: false };
+    const [style, scale, intensity, detail, speed, angle, calm, vignette, grain, seed] = look;
+    canvas.fv = { style, speed, knobs: [scale, intensity, detail, angle * Math.PI / 180, calm, vignette, grain, seed], colors: [rgb(theme.background), rgb(theme.accent), rgb(theme.foreground)], still: still || reduce, born: performance.now(), drawn: false };
     shaded.add(canvas);
   }
 
@@ -366,8 +524,9 @@ void main() {
       const gl = e.gl;
       gl.viewport(0, 0, w, h);
       gl.uniform2f(e.res, w, h);
-      gl.uniform1f(e.time, SHADER_START + (s.still ? 0 : (now - s.born) / 1000));
+      gl.uniform1f(e.time, SHADER_START + (s.still ? 0 : (now - s.born) / 1000 * s.speed));
       gl.uniform1i(e.style, s.style);
+      e.knobs.forEach((k, i) => gl.uniform1f(k, s.knobs[i]));
       gl.uniform3fv(e.c0, s.colors[0]); gl.uniform3fv(e.c1, s.colors[1]); gl.uniform3fv(e.c2, s.colors[2]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       const ctx = canvas.getContext('2d');
@@ -504,7 +663,7 @@ void main() {
         else focus(items, i);
       }));
     }
-    if (spec.shader in SHADERS && !hasBg) {
+    if (Object.prototype.hasOwnProperty.call(SHADERS, spec.shader) && !hasBg) {
       const canvas = document.createElement('canvas');
       canvas.className = 'shader';
       canvas.setAttribute('aria-hidden', 'true');

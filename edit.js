@@ -21,7 +21,7 @@
     qrcode: 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js',
     pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
     pdfWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
-    fvslide: '/fvslide.js?v=22',
+    fvslide: '/fvslide.js?v=24',
   };
   const scripts = {};
   const loadScript = (url) => scripts[url] || (scripts[url] = new Promise((ok, fail) => {
@@ -675,7 +675,9 @@
   const tagOf = (path) => { const f = store.files.get(path); return f ? (f.tag || f.url) : ''; };
 
   /** A cover's moving backgrounds (the apps' SlideShader, drawn by fvslide.js), in the apps' order. */
-  const SHADERS = [['aurora', 'Aurora'], ['mesh', 'Mesh Gradient'], ['waves', 'Waves'], ['glow', 'Spotlight']];
+  const SHADERS = [['aurora', 'Aurora'], ['mesh', 'Mesh Gradient'], ['waves', 'Waves'], ['glow', 'Spotlight'], ['grain', 'Grain Gradient'],
+    ['plasma', 'Plasma'], ['lava', 'Lava'], ['caustics', 'Caustics'], ['papercut', 'Paper Cut'], ['halftone', 'Halftone'], ['dither', 'Dither'],
+    ['mosaic', 'Mosaic'], ['confetti', 'Confetti']];
 
   /** A Magic slide or cover, resolved the way the apps do (CustomSlides.spec) for fvslide.js. */
   /** `ref`, when given, stands in for `store.src` (a link's export swaps each file for a placeholder). */

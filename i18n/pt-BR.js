@@ -538,4 +538,13 @@
       "Mesh Gradient": "Gradiente em malha",
       "Waves": "Ondas",
       "Spotlight": "Holofote",
+      "Grain Gradient": "Gradiente granulado",
+      "Plasma": "Plasma",
+      "Lava": "Lava",
+      "Caustics": "Cáusticas",
+      "Paper Cut": "Papel recortado",
+      "Halftone": "Meio-tom",
+      "Dither": "Pontilhado",
+      "Mosaic": "Mosaico",
+      "Confetti": "Confete",
 };
