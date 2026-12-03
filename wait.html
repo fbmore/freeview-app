@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark light">
+<title>FreeView</title>
+<link rel="icon" href="/logo.png">
+<script src="/fvmark.js" defer></script>
+<style>
+  :root { --bg: #000; --fg: #fff; --muted: rgba(255,255,255,.62); --ease: cubic-bezier(.2,0,0,1); }
+  :root.light { --bg: #fff; --fg: #111; --muted: rgba(0,0,0,.55); }
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; background: var(--bg); }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
+    font-family: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
+    padding: max(32px, env(safe-area-inset-top)) 24px max(32px, env(safe-area-inset-bottom)); }
+  main { display: flex; flex-direction: column; align-items: center; gap: 28px; width: min(640px, 100%); text-align: center; }
+  .words { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .words > * { opacity: 0; transform: translateY(8px); transition-property: opacity, transform; transition-duration: 500ms; transition-timing-function: var(--ease); }
+  .words.in > * { opacity: 1; transform: none; }
+  .words.in > :nth-child(2) { transition-delay: 100ms; }
+  .words.in > :nth-child(3) { transition-delay: 200ms; }
+  h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); line-height: 1.3; font-weight: 600; text-wrap: balance; white-space: pre-line; }
+  p { margin: 0; font-size: 17px; line-height: 1.45; color: var(--muted); text-wrap: pretty; white-space: pre-line; }
+  a.go { margin-top: 8px; display: inline-flex; align-items: center; min-height: 44px; padding: 0 22px; border-radius: 999px;
+    background: var(--fg); color: var(--bg); font-weight: 600; text-decoration: none; transition-property: scale; transition-duration: 150ms; }
+  a.go:active { scale: 0.96; }
+  a.go:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { .words > * { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <fv-mark size="168" motion="sweep"></fv-mark>
+  <div class="words" aria-live="polite">
+    <h1 hidden></h1>
+    <p hidden></p>
+    <a class="go" hidden></a>
+  </div>
+</main>
+<script>
+// /wait?m=<message>&sub=<smaller line>&next=<FreeView address>&after=<seconds>&go=<button label>&light=1&loop=1
+// The FreeView mark in chromatic metal (as the app's splash), then the message. Text is shown as
+// text, never as HTML. `next` is followed only to FreeView's own addresses.
+(() => {
+  const q = new URLSearchParams(location.search);
+  const text = (k, max) => (q.get(k) || '').trim().slice(0, max);
+  const m = text('m', 280), sub = text('sub', 400), label = text('go', 40);
+  if (q.get('light') === '1') { document.documentElement.classList.add('light'); document.querySelector('fv-mark').setAttribute('invert', '1'); }
+  if (q.get('loop') === '1') document.querySelector('fv-mark').setAttribute('motion', 'loop');
+  const h1 = document.querySelector('h1'), p = document.querySelector('p'), go = document.querySelector('a.go');
+  if (m) { h1.textContent = m; h1.hidden = false; document.title = m + ' · FreeView'; }
+  if (sub) { p.textContent = sub; p.hidden = false; }
+
+  let next = null;
+  try {
+    const u = new URL(q.get('next') || '', location.href);
+    const host = u.hostname;
+    const ours = u.origin === location.origin || host === 'freeview.app' || host.endsWith('.freeview.app') || host === 'freeview.pro' || host.endsWith('.freeview.pro');
+    if (q.get('next') && u.protocol === 'https:' && ours) next = u.href;
+    else if (q.get('next') && u.origin === location.origin) next = u.href;
+  } catch {}
+  if (next) { go.href = next; go.textContent = label || 'Continue'; go.hidden = false; }
+
+  const words = document.querySelector('.words');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(() => words.classList.add('in'), reduce ? 0 : 700);
+  if (next) {
+    const after = Math.min(Math.max(parseFloat(q.get('after')) || 3, 1), 30);
+    setTimeout(() => location.replace(next), after * 1000);
+  }
+})();
+</script>
+</body>
+</html>
