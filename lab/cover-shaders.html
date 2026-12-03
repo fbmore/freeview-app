@@ -94,6 +94,13 @@
 
   /* Controls */
   aside { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 18px 18px 40px; display: flex; flex-direction: column; gap: 22px; }
+  [hidden] { display: none !important; }
+  .lookhead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .lookhead h3 { text-transform: none; letter-spacing: 0; font-size: 12.5px; color: var(--fg); }
+  .lookhead h3 span { color: var(--muted); font-weight: 500; }
+  .link { border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; padding: 6px 2px; margin: -6px 0; }
+  .link:hover { color: var(--fg); }
+  .link:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; border-radius: 4px; }
   section h3 { margin: 0 0 10px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
   .palettes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   .palette { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border-radius: 10px; border: 0; background: var(--raised);
@@ -189,7 +196,7 @@
       </div>
     </section>
     <section>
-      <h3>Look</h3>
+      <div class="lookhead"><h3 id="lookTitle">Look</h3><button class="link" id="resetLook">Reset</button></div>
       <div id="sliders"></div>
     </section>
     <section>
@@ -652,8 +659,14 @@ const SLIDERS = [
   { key: 'grain', label: 'Grain', min: 0, max: 1, step: 0.01, def: 0.15 },
   { key: 'seed', label: 'Seed', min: 0, max: 20, step: 0.01, def: 0 },
 ];
-const state = { style: 0, colors: PALETTES[0].c.slice(), autoSecond: false, showText: true, serif: false };
+// The Look sliders belong to the selected shader (state.looks keeps each shader's own), and to
+// the selected variation in Variations; colours and the cover's text are shared by all.
+const state = { style: 0, colors: PALETTES[0].c.slice(), autoSecond: false, showText: true, serif: false, looks: {}, variant: -1 };
 SLIDERS.forEach((s) => (state[s.key] = s.def));
+const LOOK_KEYS = SLIDERS.map((s) => s.key);
+const DEFAULTS = Object.fromEntries(SLIDERS.map((s) => [s.key, s.def]));
+const lookOf = (i) => ({ ...DEFAULTS, ...(state.looks[i] || {}) });
+const settingsOf = (st) => Object.fromEntries(LOOK_KEYS.map((k) => [k, st[k]]));
 
 // Settings in the address: a link brings a look back.
 try {
@@ -662,6 +675,12 @@ try {
     for (const k of Object.keys(state)) if (k in saved && typeof saved[k] === typeof state[k]) state[k] = saved[k];
     if (!Array.isArray(state.colors) || state.colors.length !== 4 || !state.colors.every((h) => /^#[0-9a-f]{6}$/i.test(h))) state.colors = PALETTES[0].c.slice();
     state.style = Math.max(0, Math.min(LOOKS.length - 1, state.style | 0));
+    if (!state.looks || typeof state.looks !== 'object' || Array.isArray(state.looks)) state.looks = {};
+    for (const [i, l] of Object.entries(state.looks)) {
+      if (!LOOKS[i] || !l || typeof l !== 'object') { delete state.looks[i]; continue; }
+      for (const k of Object.keys(l)) if (!LOOK_KEYS.includes(k) || typeof l[k] !== 'number') delete l[k];
+    }
+    state.variant = -1;
   }
 } catch {}
 let saveTimer = 0;
@@ -722,9 +741,10 @@ function mutate(base) {
 }
 function buildGrid() {
   grid.innerHTML = '';
+  // Each tile reads the live state: a shader with its own settings, a variation with its own.
   const items = mode === 'all'
-    ? LOOKS.map((l, i) => ({ label: l.name + (l.isNew === false ? '' : ' · new'), st: { ...state, style: i } }))
-    : variations.map((v, i) => ({ label: 'Variation ' + (i + 1), st: v }));
+    ? LOOKS.map((l, i) => ({ label: l.name + (l.isNew === false ? '' : ' · new'), get st() { return { ...state, ...lookOf(i), style: i }; }, i }))
+    : variations.map((v, i) => ({ label: 'Variation ' + (i + 1), get st() { return { ...state, ...v, style: state.style }; }, i }));
   items.forEach((it) => {
     const cell = document.createElement('div');
     cell.className = 'cell';
@@ -738,18 +758,19 @@ function buildGrid() {
     pk.addEventListener('click', () => togglePick(it.st, mode === 'evolve' ? it.label : null));
     cell.append(b, pk);
     b.addEventListener('click', () => {
-      if (mode === 'all') state.style = it.st.style;
-      else Object.assign(state, { ...it.st, showText: state.showText, serif: state.serif });
+      if (mode === 'all') selectStyle(it.i);
+      else selectVariant(it.i);
       sync();
     });
-    cell._st = it.st;
+    Object.defineProperty(cell, '_st', { get: () => it.st });
+    cell._i = it.i;
     grid.appendChild(cell);
   });
   markCurrent();
 }
 function markCurrent() {
   [...grid.children].forEach((c) => {
-    c.querySelector('.tile').setAttribute('aria-current', String(mode === 'all' && c._st.style === state.style));
+    c.querySelector('.tile').setAttribute('aria-current', String(mode === 'all' ? c._i === state.style : c._i === state.variant));
     const on = isPicked(c._st);
     c.classList.toggle('picked', on);
     const pk = c.querySelector('.pick');
@@ -793,7 +814,13 @@ function renderTray() {
     const c = document.createElement('span'); c.className = 'chip';
     c.innerHTML = '<canvas width="72" height="40"></canvas><b style="font-weight:500"></b><button aria-label="Remove">×</button>';
     c.querySelector('b').textContent = p.name;
-    c.querySelector('canvas').onclick = () => { Object.assign(state, { ...p, colors: p.colors.slice() }); delete state.name; delete state.from; sync(); };
+    c.querySelector('canvas').onclick = () => {
+      if (mode === 'evolve') setMode('all');
+      selectStyle(p.style);
+      Object.assign(state, settingsOf(p), { colors: p.colors.slice(), autoSecond: p.autoSecond });
+      state.looks[p.style] = settingsOf(p);
+      sync();
+    };
     c.querySelector('canvas').style.cursor = 'pointer';
     c.querySelector('button').onclick = () => { picks.splice(i, 1); savePicks(); };
     c._p = p; chips.appendChild(c);
@@ -829,13 +856,25 @@ $('#sendPicks').onclick = async () => {
   }
   toast(ok ? `Copied ${picks.length} picks: paste them to Claude` : 'Couldn’t copy');
 };
+// Switching shader keeps what you did to the one you leave and brings back the one you open.
+function selectStyle(i) {
+  state.looks[state.style] = settingsOf(state);
+  state.style = i; state.variant = -1;
+  Object.assign(state, lookOf(i));
+}
+function selectVariant(i) {
+  state.variant = i;
+  Object.assign(state, variations[i]);
+  state.looks[state.style] = settingsOf(state);
+}
 function setMode(m) {
   mode = m;
   $('#modeAll').setAttribute('aria-pressed', String(m === 'all'));
   $('#modeEvolve').setAttribute('aria-pressed', String(m === 'evolve'));
   $('#reroll').hidden = m !== 'evolve';
-  if (m === 'evolve') variations = Array.from({ length: 8 }, () => mutate(state));
-  buildGrid();
+  if (m === 'evolve') { variations = Array.from({ length: 8 }, () => settingsOf(mutate(state))); state.variant = -1; }
+  else state.variant = -1;
+  buildGrid(); sync(false);
 }
 $('#modeAll').onclick = () => setMode('all');
 $('#modeEvolve').onclick = () => setMode('evolve');
@@ -877,7 +916,13 @@ SLIDERS.forEach((s) => {
   d.className = 'slider';
   d.innerHTML = `<label for="s-${s.key}"></label><output id="o-${s.key}"></output><input type="range" id="s-${s.key}" min="${s.min}" max="${s.max}" step="${s.step}">`;
   d.querySelector('label').textContent = s.label;
-  d.querySelector('input').addEventListener('input', (e) => { state[s.key] = parseFloat(e.target.value); sync(false); });
+  d.querySelector('input').addEventListener('input', (e) => {
+    const v = parseFloat(e.target.value);
+    state[s.key] = v;
+    state.looks[state.style] = settingsOf(state);
+    if (mode === 'evolve' && variations[state.variant]) variations[state.variant][s.key] = v;
+    sync(false);
+  });
   sliders.appendChild(d);
 });
 
@@ -901,6 +946,9 @@ function sync(rebuild = true) {
   const look = LOOKS[state.style];
   $('label[for="s-detail"]').textContent = 'Detail · ' + look.detail;
   $('#shaderName').textContent = '· ' + look.name;
+  const vname = mode === 'evolve' && state.variant >= 0 ? ', variation ' + (state.variant + 1) : '';
+  $('#lookTitle').innerHTML = '';
+  $('#lookTitle').append(look.name, Object.assign(document.createElement('span'), { textContent: vname + ' · its own settings' }));
   const cover = $('#cover');
   cover.classList.toggle('serif', state.serif);
   $('#coverText').classList.toggle('hidden-text', !state.showText);
@@ -921,9 +969,17 @@ $('#pause').onclick = () => {
   $('#pause').setAttribute('aria-pressed', String(paused));
   if (!paused) { last = performance.now(); loop(last); }
 };
+$('#resetLook').onclick = () => {
+  Object.assign(state, DEFAULTS);
+  delete state.looks[state.style];
+  if (mode === 'evolve' && variations[state.variant]) variations[state.variant] = settingsOf(state);
+  sync(false); toast('Reset ' + LOOKS[state.style].name);
+};
 $('#random').onclick = () => {
-  state.style = Math.floor(Math.random() * LOOKS.length);
-  Object.assign(state, mutate({ ...state, scale: 1, detail: 0.5, angle: 0, intensity: 1 }));
+  selectStyle(Math.floor(Math.random() * LOOKS.length));
+  Object.assign(state, settingsOf(mutate({ ...state, ...DEFAULTS, detail: 0.5 })));
+  state.looks[state.style] = settingsOf(state);
+  if (mode === 'evolve') setMode('evolve');
   state.colors = PALETTES[Math.floor(Math.random() * PALETTES.length)].c.slice();
   sync();
 };
