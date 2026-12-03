@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Cover Shader Lab · FreeView</title>
+<link rel="icon" href="/logo.png">
+<style>
+  :root {
+    --bg: #0b0b0d; --panel: #141417; --raised: #1c1c21; --line: rgba(255,255,255,.08);
+    --fg: #f4f4f6; --muted: rgba(255,255,255,.58); --faint: rgba(255,255,255,.36);
+    --ease: cubic-bezier(.2,0,0,1); --r: 12px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; background: var(--bg); color: var(--fg); }
+  body { margin: 0; font: 14px/1.4 ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  .app { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: 100dvh; }
+  .stage { display: flex; flex-direction: column; min-width: 0; overflow-y: auto; padding: 20px 24px 28px; gap: 18px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  header h1 { margin: 0; font-size: 17px; font-weight: 600; text-wrap: balance; }
+  header h1 span { color: var(--muted); font-weight: 500; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--raised); cursor: pointer;
+    box-shadow: inset 0 0 0 1px var(--line); transition-property: scale, background-color; transition-duration: 150ms; transition-timing-function: var(--ease); }
+  .btn:hover { background: #26262c; }
+  .btn:active { scale: 0.96; }
+  .btn.primary { background: var(--fg); color: #000; box-shadow: none; font-weight: 600; }
+  .btn:focus-visible, .tile:focus-visible, .swatch:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+  /* The cover: the shader full-bleed, the title as on a FreeView cover slide. */
+  .cover { position: relative; aspect-ratio: 16 / 9; width: 100%; border-radius: 16px; overflow: hidden; background: #000;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 20px 50px rgba(0,0,0,.5); }
+  .cover canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .cover .text { position: absolute; left: 7%; right: 35%; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: .6vw; }
+  .cover .rule { width: 2.6vw; height: .25vw; min-height: 2px; border-radius: 2px; }
+  .cover h2 { margin: 0; font-size: clamp(22px, 3.6vw, 64px); line-height: 1.05; font-weight: 700; text-wrap: balance; outline: none; letter-spacing: -.01em; }
+  .cover p { margin: 0; font-size: clamp(12px, 1.25vw, 22px); opacity: .72; text-wrap: pretty; outline: none; }
+  .cover.serif h2 { font-family: "New York", ui-serif, Georgia, serif; font-weight: 600; }
+  .cover .hidden-text { display: none; }
+  .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; gap: 12px; flex-wrap: wrap; }
+  .meta b { color: var(--fg); font-weight: 600; }
+  .warn { color: #ffb86b; }
+
+  .gridhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+  .seg button { border: 0; background: none; min-height: 30px; padding: 0 14px; border-radius: 999px; cursor: pointer; color: var(--muted);
+    transition-property: background-color, color; transition-duration: 150ms; }
+  .seg button[aria-pressed="true"] { background: #2e2e35; color: var(--fg); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+  .tile { position: relative; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; border-radius: 12px; }
+  .tile canvas { width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: 10px; box-shadow: 0 0 0 1px rgba(255,255,255,.08);
+    transition-property: scale; transition-duration: 150ms; transition-timing-function: var(--ease); }
+  .tile:active canvas { scale: 0.96; }
+  .tile[aria-current="true"] canvas { box-shadow: 0 0 0 2px var(--fg); }
+  .tile span { display: block; padding: 7px 2px 0; font-size: 12.5px; color: var(--muted); }
+  .tile[aria-current="true"] span { color: var(--fg); }
+
+  /* Controls */
+  aside { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 18px 18px 40px; display: flex; flex-direction: column; gap: 22px; }
+  section h3 { margin: 0 0 10px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+  .palettes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .palette { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border-radius: 10px; border: 0; background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; font-size: 12.5px; transition-property: scale; transition-duration: 150ms; }
+  .palette:active { scale: 0.96; }
+  .palette i { display: flex; } .palette i b { width: 12px; height: 12px; border-radius: 50%; margin-left: -3px; box-shadow: 0 0 0 1.5px var(--raised); }
+  .palette i b:first-child { margin-left: 0; }
+  .colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .swatch { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); cursor: pointer; }
+  .swatch input[type=color] { width: 100%; height: 40px; border: 0; padding: 0; border-radius: 10px; background: none; cursor: pointer; }
+  .swatch input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+  .swatch input[type=color]::-webkit-color-swatch { border: 0; border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  .row input[type=text] { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: 10px; border: 0; background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 12.5px; cursor: pointer; }
+  .slider { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin-bottom: 12px; }
+  .slider label { font-size: 12.5px; color: var(--muted); }
+  .slider output { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .slider input { grid-column: 1 / -1; width: 100%; accent-color: #fff; height: 22px; margin: 0; }
+  .note { color: var(--faint); font-size: 12px; text-wrap: pretty; margin: 0; }
+  .toast { position: fixed; left: 50%; bottom: 24px; translate: -50% 12px; opacity: 0; background: var(--fg); color: #000; padding: 10px 16px;
+    border-radius: 999px; font-weight: 600; pointer-events: none; transition-property: opacity, translate; transition-duration: 200ms; transition-timing-function: var(--ease); }
+  .toast.on { opacity: 1; translate: -50% 0; }
+  @media (max-width: 860px) { .app { grid-template-columns: 1fr; height: auto; } aside { border-left: 0; border-top: 1px solid var(--line); } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="stage">
+    <header>
+      <h1>Cover Shader Lab <span id="shaderName"></span></h1>
+      <div class="actions">
+        <button class="btn" id="pause" aria-pressed="false">Pause</button>
+        <button class="btn" id="random">Surprise Me</button>
+        <button class="btn" id="png">Save PNG</button>
+        <button class="btn primary" id="copy">Copy Settings</button>
+      </div>
+    </header>
+    <div class="cover" id="cover">
+      <canvas id="main"></canvas>
+      <div class="text" id="coverText">
+        <div class="rule" id="rule"></div>
+        <h2 contenteditable="true" spellcheck="false">Quarterly Review</h2>
+        <p contenteditable="true" spellcheck="false">December 2026 · Product update</p>
+      </div>
+    </div>
+    <div class="meta">
+      <span id="contrast"></span>
+      <span>Click the title to edit it · settings live in the address, so a link brings this look back</span>
+    </div>
+    <div class="gridhead">
+      <div class="seg" role="group" aria-label="Grid">
+        <button id="modeAll" aria-pressed="true">Every Shader</button>
+        <button id="modeEvolve" aria-pressed="false">Variations</button>
+      </div>
+      <button class="btn" id="reroll" hidden>New Variations</button>
+    </div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <aside>
+    <section>
+      <h3>Brand palettes</h3>
+      <div class="palettes" id="palettes"></div>
+    </section>
+    <section>
+      <h3>Brand colours</h3>
+      <div class="colors">
+        <label class="swatch"><input type="color" id="c0">Background</label>
+        <label class="swatch"><input type="color" id="c1">Accent</label>
+        <label class="swatch"><input type="color" id="c3">Second</label>
+        <label class="swatch"><input type="color" id="c2">Text</label>
+      </div>
+      <label class="check"><input type="checkbox" id="autoSecond"> Second accent from accent and text (as the app does)</label>
+      <div class="row">
+        <input type="text" id="paste" placeholder="Paste hex colours: #0b1e2d #2ec4b6 …" aria-label="Paste brand colours">
+        <button class="btn" id="usePaste">Use</button>
+      </div>
+    </section>
+    <section>
+      <h3>Look</h3>
+      <div id="sliders"></div>
+    </section>
+    <section>
+      <h3>Cover</h3>
+      <label class="check"><input type="checkbox" id="showText" checked> Show the title</label>
+      <label class="check"><input type="checkbox" id="serif"> Serif title</label>
+      <p class="note" style="margin-top:10px">“Calm behind title” blends the shader back to the background colour where the title sits, so any look stays readable.</p>
+    </section>
+  </aside>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+// ── Shaders ───────────────────────────────────────────────────────────────────────────────
+// One fragment shader, many looks. Every look reads the same brand colours (c0 background,
+// c1 accent, c3 second accent, c2 text) and the same controls; `detail` means something per look.
+// 0–3 are the looks covers already have (fvslide.js / StageBackdrop.swift), the rest are new.
+const LOOKS = [
+  { name: 'Aurora', detail: 'Wobble', isNew: false },
+  { name: 'Mesh Gradient', detail: 'Softness', isNew: false },
+  { name: 'Waves', detail: 'Lines', isNew: false },
+  { name: 'Spotlight', detail: 'Size', isNew: false },
+  { name: 'Liquid', detail: 'Warp' },
+  { name: 'Grain Gradient', detail: 'Softness' },
+  { name: 'Halftone', detail: 'Dot size' },
+  { name: 'Contours', detail: 'Levels' },
+  { name: 'Glass Cells', detail: 'Cells' },
+  { name: 'Light Rays', detail: 'Rays' },
+  { name: 'Bokeh', detail: 'Blur' },
+  { name: 'Chrome Bands', detail: 'Bend' },
+  { name: 'Silk', detail: 'Folds' },
+  { name: 'Lava', detail: 'Blobs' },
+  { name: 'Horizon Grid', detail: 'Grid' },
+  { name: 'Dither', detail: 'Pixel' },
+];
+
+const FRAG = `precision highp float;
+uniform vec2 res; uniform float time; uniform int style;
+uniform vec3 c0, c1, c2, c3;
+uniform float scale, intensity, detail, grain, vignette, angle, seed, calm;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec2 hash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.02 + vec2(1.7, 9.2); a *= 0.5; }
+  return v;
+}
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+float bandOf(float t, float w) {
+  t = fract(t);
+  float v = mix(1.0, 0.30, smoothstep(0.12, 0.39, t));
+  v = mix(v, 1.0, smoothstep(0.39 - w, 0.39 + w, t));
+  v = mix(v, 0.22, smoothstep(0.48 - w, 0.48 + w, t));
+  return mix(v, 1.0, smoothstep(0.62 - w, 0.62 + w, t));
+}
+float bayer4(vec2 p) {
+  vec2 q = mod(floor(p), 4.0);
+  float i = q.x + q.y * 4.0;
+  // 4×4 Bayer matrix, row by row
+  float m = 0.0;
+  if (i < 0.5) m = 0.0; else if (i < 1.5) m = 8.0; else if (i < 2.5) m = 2.0; else if (i < 3.5) m = 10.0;
+  else if (i < 4.5) m = 12.0; else if (i < 5.5) m = 4.0; else if (i < 6.5) m = 14.0; else if (i < 7.5) m = 6.0;
+  else if (i < 8.5) m = 3.0; else if (i < 9.5) m = 11.0; else if (i < 10.5) m = 1.0; else if (i < 11.5) m = 9.0;
+  else if (i < 12.5) m = 15.0; else if (i < 13.5) m = 7.0; else if (i < 14.5) m = 13.0; else m = 5.0;
+  return (m + 0.5) / 16.0;
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / res; uv.y = 1.0 - uv.y;
+  float aspect = res.x / res.y;
+  vec2 c = (uv - 0.5) * vec2(aspect, 1.0);
+  vec2 q = rot(angle) * c / scale + seed * vec2(3.1, 1.7);
+  vec2 p = vec2(uv.x * aspect, uv.y);
+  float t = time;
+  vec3 bg = c0, accent = c1, text = c2, second = c3;
+  float lum = dot(bg, vec3(0.299, 0.587, 0.114));
+  float k = intensity;
+  vec3 col = bg;
+
+  if (style == 0) {            // Aurora
+    vec2 a = rot(angle) * (p - vec2(0.5 * aspect, 0.5)) / scale + vec2(0.5 * aspect, 0.5);
+    float n = fbm(vec2(a.x * 1.4 + t * 0.05 + seed, a.y * 2.0 - t * 0.03));
+    float w = 0.6 + detail * 2.4;
+    float band = smoothstep(0.25, 0.0, abs(a.y - 0.32 - 0.18 * sin(a.x * 1.6 + t * 0.15 + n * w)));
+    float band2 = smoothstep(0.2, 0.0, abs(a.y - 0.55 - 0.12 * sin(a.x * 2.3 - t * 0.12 + n * w * 0.7)));
+    col = mix(bg, accent, band * 0.75 * k);
+    col = mix(col, second, band2 * 0.55 * k);
+  } else if (style == 1) {     // Mesh gradient
+    vec2 a = vec2(0.3 + 0.2 * sin(t * 0.11 + seed), 0.3 + 0.15 * cos(t * 0.13)) * vec2(aspect, 1.0);
+    vec2 b = vec2(0.75 + 0.15 * cos(t * 0.09), 0.65 + 0.2 * sin(t * 0.1 + seed)) * vec2(aspect, 1.0);
+    vec2 d = vec2(0.6 + 0.25 * sin(t * 0.07 + 2.0), 0.15 + 0.1 * cos(t * 0.12)) * vec2(aspect, 1.0);
+    vec2 pp = rot(angle) * (p - vec2(0.5 * aspect, 0.5)) / scale + vec2(0.5 * aspect, 0.5);
+    float s = mix(6.0, 1.5, detail);
+    float wa = exp(-s * distance(pp, a)) * k, wb = exp(-s * distance(pp, b)) * k, wc = exp(-s * 1.15 * distance(pp, d)) * k;
+    col = (bg * 0.6 + accent * wa + second * wb + mix(bg, accent, 0.5) * wc) / (0.6 + wa + wb + wc);
+  } else if (style == 2) {     // Waves
+    vec2 a = rot(angle) * (uv - 0.5) + 0.5;
+    float y = a.y + 0.04 * sin(a.x * aspect * 3.0 / scale + t * 0.4) + 0.02 * fbm(p * 2.0 + t * 0.05 + seed);
+    float lines = smoothstep(0.92, 1.0, 0.5 + 0.5 * sin(y * (20.0 + detail * 100.0) / scale + t * 0.6));
+    float fade = smoothstep(0.0, 0.5, a.y) * smoothstep(1.0, 0.6, a.y);
+    col = mix(bg, accent, lines * 0.65 * fade * k);
+    col = mix(col, second, 0.12 * k * fbm(p * 3.0 + t * 0.1));
+  } else if (style == 3) {     // Spotlight
+    vec2 ctr = vec2(0.5 * aspect + 0.25 * sin(t * 0.08 + seed), 0.42 + 0.08 * cos(t * 0.1));
+    float g = exp(-mix(3.2, 0.9, detail) / scale * distance(p, ctr));
+    col = mix(bg, accent, g * 0.7 * k);
+    col = mix(col, second, g * g * 0.25 * k);
+  } else if (style == 4) {     // Liquid: domain-warped noise
+    vec2 r = vec2(fbm(q * 1.5 + t * 0.04), fbm(q * 1.5 + vec2(5.2, 1.3) - t * 0.03));
+    float f = fbm(q * 1.5 + r * (0.5 + detail * 4.0) + t * 0.02);
+    col = mix(bg, accent, smoothstep(0.35, 0.75, f) * k);
+    col = mix(col, second, smoothstep(0.55, 0.95, length(r) * f * 1.3) * k * 0.8);
+  } else if (style == 5) {     // Grain gradient
+    float g = dot(q - seed * vec2(3.1, 1.7), vec2(1.0, 0.0)) * 0.9 + 0.5 + 0.08 * sin(t * 0.2) + 0.15 * (fbm(q * 1.2 + t * 0.03) - 0.5);
+    float soft = 0.05 + detail * 0.45;
+    col = mix(bg, accent, smoothstep(0.5 - soft, 0.5 + soft, g) * k);
+    col = mix(col, second, smoothstep(0.95 - soft, 0.95 + soft, g) * k);
+    col += (hash(gl_FragCoord.xy + floor(t * 12.0)) - 0.5) * 0.09;
+  } else if (style == 6) {     // Halftone
+    float cell = (0.025 + detail * 0.09) * scale;
+    vec2 g = rot(angle) * c / cell;
+    vec2 id = floor(g) + 0.5;
+    vec2 centre = id * cell; centre = rot(-angle) * centre;
+    float f = fbm((rot(angle) * centre) / scale * 1.6 + seed + t * 0.04);
+    float radius = smoothstep(0.3, 0.8, f) * 0.62;
+    float d = length(fract(g) - 0.5);
+    float dot_ = 1.0 - smoothstep(radius - 0.06, radius + 0.06, d);
+    col = mix(bg, mix(accent, second, smoothstep(0.5, 0.9, f)), dot_ * k);
+  } else if (style == 7) {     // Contours
+    float f = fbm(q * 1.4 + t * 0.025);
+    float levels = 6.0 + detail * 30.0;
+    float x = f * levels;
+    float line = 1.0 - smoothstep(0.0, 0.08, abs(fract(x) - 0.5) - 0.42);
+    float band = floor(x) / levels;
+    col = mix(bg, accent, band * 0.35 * k);
+    col = mix(col, mix(accent, second, f), line * 0.8 * k);
+  } else if (style == 8) {     // Glass cells (Voronoi)
+    vec2 g = q * (2.0 + detail * 8.0);
+    vec2 i = floor(g), f = fract(g);
+    float d1 = 8.0, d2 = 8.0; vec2 best = vec2(0.0);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      vec2 o = vec2(float(x), float(y));
+      vec2 h = hash2(i + o);
+      vec2 pt = o + 0.5 + 0.4 * sin(t * 0.3 + 6.2831 * h);
+      float d = length(pt - f);
+      if (d < d1) { d2 = d1; d1 = d; best = h; } else if (d < d2) { d2 = d; }
+    }
+    float edge = 1.0 - smoothstep(0.0, 0.08, d2 - d1);
+    vec3 tint = mix(accent, second, best.x);
+    col = mix(bg, tint, (0.25 + 0.35 * best.y) * k * (1.0 - d1 * 0.6));
+    col = mix(col, mix(text, accent, 0.5), edge * 0.5 * k);
+  } else if (style == 9) {     // Light rays from the top corner
+    vec2 o = vec2(-0.15 * aspect, -0.2);
+    vec2 d = rot(angle) * (p - o);
+    float a = atan(d.y, d.x);
+    float n = 6.0 + detail * 30.0;
+    float rays = noise(vec2(a * n / scale + seed * 10.0, t * 0.15)) * noise(vec2(a * n * 0.5 / scale, t * 0.1 + 3.0));
+    float fall = exp(-length(d) * 0.9);
+    col = mix(bg, accent, smoothstep(0.1, 0.6, rays) * fall * k * 1.3);
+    col = mix(col, second, exp(-length(d) * 3.0) * k * 0.6);
+  } else if (style == 10) {    // Bokeh
+    col = bg;
+    for (int i = 0; i < 18; i++) {
+      float fi = float(i);
+      vec2 h = hash2(vec2(fi, seed * 7.0 + 1.0));
+      vec2 pos = vec2(h.x * aspect, fract(h.y - t * (0.006 + 0.01 * h.x)));
+      pos.x += 0.03 * sin(t * 0.2 + fi);
+      float r = (0.04 + 0.12 * hash(vec2(fi, 9.0))) * scale;
+      float blur = 0.01 + detail * 0.12;
+      float disc = 1.0 - smoothstep(r - blur, r + blur, distance(p, pos));
+      vec3 tint = mix(accent, second, hash(vec2(fi, 3.0)));
+      col = mix(col, tint, disc * (0.18 + 0.35 * hash(vec2(fi, 5.0))) * k);
+    }
+  } else if (style == 11) {    // Chrome bands: the mark's metal gradient, in brand colours
+    vec2 a = rot(angle - 0.6477) * c / scale;
+    float bend = fbm(c * 1.5 + t * 0.03 + seed) * (0.5 + detail * 3.0);
+    float tt = (a.x / 2.0 + a.y) * 2.0 + bend + t * 0.03;
+    float v = bandOf(tt, 0.02);
+    vec3 metal = v < 0.5 ? mix(bg, accent, v * 2.0) : mix(accent, mix(second, text, 0.4), (v - 0.5) * 2.0);
+    col = mix(bg, metal, k);
+  } else if (style == 12) {    // Silk ribbons
+    vec2 a = q * 1.2;
+    float folds = 1.0 + detail * 5.0;
+    float h = sin(a.x * folds + sin(a.y * 2.0 + t * 0.2) * 1.5 + t * 0.15) + 0.5 * sin(a.y * folds * 1.7 - t * 0.1);
+    float shade = 0.5 + 0.5 * sin(h * 2.0);
+    float spec = pow(shade, 8.0);
+    col = mix(bg, accent, shade * 0.75 * k);
+    col = mix(col, second, spec * 0.7 * k);
+  } else if (style == 13) {    // Lava blobs (metaballs)
+    float field = 0.0; vec3 tint = vec3(0.0); float wsum = 0.0;
+    for (int i = 0; i < 7; i++) {
+      float fi = float(i);
+      if (fi > 2.0 + detail * 5.0) break;
+      vec2 h = hash2(vec2(fi, seed * 3.0 + 2.0));
+      vec2 pos = vec2(0.5 * aspect + (h.x - 0.5) * aspect * 0.8 + 0.15 * sin(t * 0.21 + fi * 2.0),
+                      0.5 + (h.y - 0.5) * 0.7 + 0.2 * cos(t * 0.17 + fi * 1.3));
+      float r = (0.10 + 0.08 * hash(vec2(fi, 4.0))) * scale;
+      float w = r * r / max(dot(p - pos, p - pos), 1e-4);
+      field += w; tint += mix(accent, second, hash(vec2(fi, 8.0))) * w; wsum += w;
+    }
+    tint /= max(wsum, 1e-4);
+    float inside = smoothstep(0.85, 1.15, field);
+    col = mix(bg, tint, inside * k);
+    col = mix(col, mix(tint, text, 0.3), smoothstep(2.5, 6.0, field) * 0.35 * k);
+    col = mix(col, tint, smoothstep(0.3, 0.9, field) * (1.0 - inside) * 0.25 * k);
+  } else if (style == 14) {    // Horizon grid
+    float horizon = 0.58;
+    vec3 sky = mix(bg, accent, smoothstep(0.0, horizon, uv.y) * 0.35 * k);
+    float sun = exp(-distance(p, vec2(0.5 * aspect, horizon)) * 4.0 / scale);
+    col = mix(sky, second, sun * 0.8 * k);
+    if (uv.y > horizon) {
+      float z = 0.12 / (uv.y - horizon + 0.001);
+      vec2 g = vec2((uv.x - 0.5) * aspect * z, z + t * 0.5);
+      float cells = 2.0 + detail * 8.0;
+      vec2 gg = abs(fract(g * cells / 4.0) - 0.5);
+      float line = 1.0 - smoothstep(0.0, 0.04 * z + 0.01, min(gg.x, gg.y));
+      float fade = smoothstep(0.0, 0.25, uv.y - horizon);
+      col = mix(bg, accent, line * fade * k);
+      col = mix(col, second, (1.0 - fade) * 0.3 * k);
+    }
+  } else {                      // Dither: two-tone ordered dithering of a slow field
+    float px = 2.0 + floor(detail * 10.0);
+    vec2 cell = floor(gl_FragCoord.xy / px);
+    vec2 cuv = cell * px / res; cuv.y = 1.0 - cuv.y;
+    vec2 cc = (cuv - 0.5) * vec2(aspect, 1.0);
+    float f = fbm(rot(angle) * cc / scale * 1.5 + seed + t * 0.03);
+    float th = bayer4(cell);
+    float on = step(th, smoothstep(0.25, 0.8, f) * k);
+    float on2 = step(th, smoothstep(0.6, 0.95, f) * k);
+    col = mix(bg, accent, on);
+    col = mix(col, second, on2);
+  }
+
+  // Calm behind the title (a cover's text sits on the left).
+  float zone = smoothstep(0.75, 0.05, uv.x) * smoothstep(0.0, 0.25, uv.y) * smoothstep(1.0, 0.75, uv.y);
+  col = mix(col, bg, calm * zone);
+  // Vignette (darkens on dark backgrounds, lightens on light ones) and film grain.
+  float v = smoothstep(1.25, 0.35, distance(uv, vec2(0.5)) * 1.4);
+  col = mix(col, lum < 0.5 ? col * 0.7 : mix(col, vec3(1.0), 0.25), vignette * (1.0 - v));
+  col += (hash(gl_FragCoord.xy * 0.731 + fract(t * 7.0) * 91.0) - 0.5) * grain * 0.18;
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+
+// ── Palettes (fictional brands; FreeView's own first) ────────────────────────────────────
+const PALETTES = [
+  { name: 'FreeView', c: ['#0a0a0c', '#7b5cff', '#ffffff', '#3ad6ff'] },
+  { name: 'Coastal', c: ['#0b1e2d', '#2ec4b6', '#f7f7f2', '#ff9f1c'] },
+  { name: 'Terracotta', c: ['#2b1b17', '#e07a5f', '#f4f1de', '#f2cc8f'] },
+  { name: 'Neon', c: ['#0a0a12', '#ff2e88', '#ffffff', '#00e5ff'] },
+  { name: 'Forest', c: ['#0e1a14', '#4caf50', '#eaf4ea', '#c5e1a5'] },
+  { name: 'Mint (light)', c: ['#f4fbf8', '#0fa37f', '#0b2b22', '#7c5cff'] },
+  { name: 'Paper (light)', c: ['#faf7f2', '#1f4e79', '#1b1b1b', '#c0392b'] },
+  { name: 'Sunset', c: ['#1a0f24', '#ff6b35', '#fff4e6', '#f7c548'] },
+];
+
+// ── Controls ─────────────────────────────────────────────────────────────────────────────
+const SLIDERS = [
+  { key: 'intensity', label: 'Colour amount', min: 0, max: 1.5, step: 0.01, def: 1 },
+  { key: 'scale', label: 'Scale', min: 0.3, max: 3, step: 0.01, def: 1 },
+  { key: 'detail', label: 'Detail', min: 0, max: 1, step: 0.01, def: 0.4 },
+  { key: 'speed', label: 'Speed', min: 0, max: 3, step: 0.01, def: 1 },
+  { key: 'angle', label: 'Angle', min: -180, max: 180, step: 1, def: 0, unit: '°' },
+  { key: 'calm', label: 'Calm behind title', min: 0, max: 1, step: 0.01, def: 0.5 },
+  { key: 'vignette', label: 'Vignette', min: 0, max: 1, step: 0.01, def: 0.5 },
+  { key: 'grain', label: 'Grain', min: 0, max: 1, step: 0.01, def: 0.15 },
+  { key: 'seed', label: 'Seed', min: 0, max: 20, step: 0.01, def: 0 },
+];
+const state = { style: 0, colors: PALETTES[0].c.slice(), autoSecond: false, showText: true, serif: false };
+SLIDERS.forEach((s) => (state[s.key] = s.def));
+
+// Settings in the address: a link brings a look back.
+try {
+  const saved = JSON.parse(decodeURIComponent(location.hash.slice(1)) || 'null');
+  if (saved && typeof saved === 'object') {
+    for (const k of Object.keys(state)) if (k in saved && typeof saved[k] === typeof state[k]) state[k] = saved[k];
+    if (!Array.isArray(state.colors) || state.colors.length !== 4 || !state.colors.every((h) => /^#[0-9a-f]{6}$/i.test(h))) state.colors = PALETTES[0].c.slice();
+    state.style = Math.max(0, Math.min(LOOKS.length - 1, state.style | 0));
+  }
+} catch {}
+let saveTimer = 0;
+const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => history.replaceState(null, '', '#' + encodeURIComponent(JSON.stringify(state))), 200); };
+
+const $ = (s) => document.querySelector(s);
+const rgb = (hex) => { const v = parseInt(hex.slice(1), 16); return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]; };
+const hex = (c) => '#' + c.map((x) => Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16).padStart(2, '0')).join('');
+const colours = (st) => {
+  const c = st.colors.map(rgb);
+  // The app's covers derive the second accent: accent mixed 45% toward the text colour.
+  if (st.autoSecond) c[3] = c[1].map((v, i) => v + (c[2][i] - v) * 0.45);
+  return c;
+};
+
+// ── WebGL: one context draws the cover and copies frames into every tile ────────────────
+const main = $('#main');
+const gl = main.getContext('webgl', { antialias: false, preserveDrawingBuffer: true });
+if (!gl) { document.body.innerHTML = '<p style="padding:40px">This page needs WebGL.</p>'; return; }
+const compile = (type, src) => {
+  const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { console.error(gl.getShaderInfoLog(sh)); throw new Error('shader'); }
+  return sh;
+};
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }'));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
+gl.linkProgram(prog); gl.useProgram(prog);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+const U = {};
+['res', 'time', 'style', 'c0', 'c1', 'c2', 'c3', 'scale', 'intensity', 'detail', 'grain', 'vignette', 'angle', 'seed', 'calm']
+  .forEach((n) => (U[n] = gl.getUniformLocation(prog, n)));
+
+function draw(st, w, h, time, resize = true) {
+  if (resize && (main.width !== w || main.height !== h)) { main.width = w; main.height = h; }
+  gl.viewport(0, 0, w, h);
+  gl.uniform2f(U.res, w, h);
+  gl.uniform1f(U.time, time);
+  gl.uniform1i(U.style, st.style);
+  const c = colours(st);
+  gl.uniform3fv(U.c0, c[0]); gl.uniform3fv(U.c1, c[1]); gl.uniform3fv(U.c2, c[2]); gl.uniform3fv(U.c3, c[3]);
+  for (const k of ['scale', 'intensity', 'detail', 'grain', 'vignette', 'seed', 'calm']) gl.uniform1f(U[k], st[k]);
+  gl.uniform1f(U.angle, st.angle * Math.PI / 180);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// ── Grid: every look in the brand colours, or variations of the current one ─────────────
+let mode = 'all', variations = [];
+const grid = $('#grid');
+function mutate(base) {
+  const v = { ...base, colors: base.colors.slice() };
+  const jitter = (k, amt) => { const s = SLIDERS.find((x) => x.key === k); v[k] = Math.max(s.min, Math.min(s.max, v[k] + (Math.random() * 2 - 1) * amt * (s.max - s.min))); };
+  jitter('scale', 0.25); jitter('detail', 0.35); jitter('angle', 0.2); jitter('intensity', 0.15);
+  v.seed = Math.random() * 20;
+  return v;
+}
+function buildGrid() {
+  grid.innerHTML = '';
+  const items = mode === 'all'
+    ? LOOKS.map((l, i) => ({ label: l.name + (l.isNew === false ? '' : ' · new'), st: { ...state, style: i } }))
+    : variations.map((v, i) => ({ label: 'Variation ' + (i + 1), st: v }));
+  items.forEach((it) => {
+    const b = document.createElement('button');
+    b.className = 'tile';
+    b.innerHTML = '<canvas width="384" height="216"></canvas><span></span>';
+    b.querySelector('span').textContent = it.label;
+    b.addEventListener('click', () => {
+      if (mode === 'all') state.style = it.st.style;
+      else Object.assign(state, { ...it.st, showText: state.showText, serif: state.serif });
+      sync();
+    });
+    b._st = it.st;
+    grid.appendChild(b);
+  });
+  markCurrent();
+}
+function markCurrent() {
+  [...grid.children].forEach((b) => b.setAttribute('aria-current', String(mode === 'all' && b._st.style === state.style)));
+}
+function setMode(m) {
+  mode = m;
+  $('#modeAll').setAttribute('aria-pressed', String(m === 'all'));
+  $('#modeEvolve').setAttribute('aria-pressed', String(m === 'evolve'));
+  $('#reroll').hidden = m !== 'evolve';
+  if (m === 'evolve') variations = Array.from({ length: 8 }, () => mutate(state));
+  buildGrid();
+}
+$('#modeAll').onclick = () => setMode('all');
+$('#modeEvolve').onclick = () => setMode('evolve');
+$('#reroll').onclick = () => setMode('evolve');
+
+// ── Panel ────────────────────────────────────────────────────────────────────────────────
+const pal = $('#palettes');
+PALETTES.forEach((p) => {
+  const b = document.createElement('button');
+  b.className = 'palette';
+  b.innerHTML = '<i>' + p.c.map((c) => `<b style="background:${c}"></b>`).join('') + '</i><span></span>';
+  b.querySelector('span').textContent = p.name;
+  b.onclick = () => { state.colors = p.c.slice(); sync(); };
+  pal.appendChild(b);
+});
+['c0', 'c1', 'c2', 'c3'].forEach((id, i) => {
+  $('#' + id).addEventListener('input', (e) => { state.colors[[0, 1, 2, 3][i]] = e.target.value; sync(false); });
+});
+$('#autoSecond').onchange = (e) => { state.autoSecond = e.target.checked; sync(false); };
+$('#usePaste').onclick = () => {
+  const found = ($('#paste').value.match(/#?[0-9a-f]{6}\b/gi) || []).map((h) => '#' + h.replace('#', '').toLowerCase());
+  if (!found.length) return toast('No hex colours found');
+  // Darkest becomes the background, the most colourful the accent, the next the second, the
+  // lightest (or darkest on a light background) the text.
+  const L = (h) => { const c = rgb(h); return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; };
+  const S = (h) => { const c = rgb(h); return Math.max(...c) - Math.min(...c); };
+  const byL = found.slice().sort((a, b) => L(a) - L(b));
+  const bgc = byL[0], textc = byL[byL.length - 1];
+  const rest = found.filter((h) => h !== bgc && h !== textc).sort((a, b) => S(b) - S(a));
+  state.colors = [bgc, rest[0] || textc, found.length > 1 ? textc : '#ffffff', rest[1] || rest[0] || textc];
+  sync(); toast('Brand colours applied');
+};
+$('#showText').onchange = (e) => { state.showText = e.target.checked; sync(false); };
+$('#serif').onchange = (e) => { state.serif = e.target.checked; sync(false); };
+
+const sliders = $('#sliders');
+SLIDERS.forEach((s) => {
+  const d = document.createElement('div');
+  d.className = 'slider';
+  d.innerHTML = `<label for="s-${s.key}"></label><output id="o-${s.key}"></output><input type="range" id="s-${s.key}" min="${s.min}" max="${s.max}" step="${s.step}">`;
+  d.querySelector('label').textContent = s.label;
+  d.querySelector('input').addEventListener('input', (e) => { state[s.key] = parseFloat(e.target.value); sync(false); });
+  sliders.appendChild(d);
+});
+
+function contrast(a, b) {
+  const lin = (v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  const Lr = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const x = Lr(a), y = Lr(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+function sync(rebuild = true) {
+  const c = colours(state);
+  ['c0', 'c1', 'c2', 'c3'].forEach((id, i) => ($('#' + id).value = i === 3 ? hex(c[3]) : state.colors[i]));
+  $('#c3').disabled = state.autoSecond;
+  $('#autoSecond').checked = state.autoSecond;
+  $('#showText').checked = state.showText; $('#serif').checked = state.serif;
+  SLIDERS.forEach((s) => {
+    $('#s-' + s.key).value = state[s.key];
+    $('#o-' + s.key).textContent = (s.key === 'angle' ? Math.round(state[s.key]) : state[s.key].toFixed(2)) + (s.unit || '');
+  });
+  const look = LOOKS[state.style];
+  $('label[for="s-detail"]').textContent = 'Detail · ' + look.detail;
+  $('#shaderName').textContent = '· ' + look.name;
+  const cover = $('#cover');
+  cover.classList.toggle('serif', state.serif);
+  $('#coverText').classList.toggle('hidden-text', !state.showText);
+  $('#coverText').style.color = hex(c[2]);
+  $('#rule').style.background = hex(c[1]);
+  if (rebuild && mode === 'all') { markCurrent(); }
+  if (rebuild && mode === 'evolve') { /* keep the variations until asked for new ones */ }
+  markCurrent();
+  persist();
+  if (paused) renderOnce();
+}
+
+// ── Actions ──────────────────────────────────────────────────────────────────────────────
+let paused = false;
+$('#pause').onclick = () => {
+  paused = !paused;
+  $('#pause').textContent = paused ? 'Play' : 'Pause';
+  $('#pause').setAttribute('aria-pressed', String(paused));
+  if (!paused) { last = performance.now(); loop(last); }
+};
+$('#random').onclick = () => {
+  state.style = Math.floor(Math.random() * LOOKS.length);
+  Object.assign(state, mutate({ ...state, scale: 1, detail: 0.5, angle: 0, intensity: 1 }));
+  state.colors = PALETTES[Math.floor(Math.random() * PALETTES.length)].c.slice();
+  sync();
+};
+$('#copy').onclick = async () => {
+  const c = colours(state);
+  const out = {
+    shader: LOOKS[state.style].name, style: state.style,
+    colors: { background: state.colors[0], accent: state.colors[1], text: state.colors[2], second: hex(c[3]), secondFromAccent: state.autoSecond },
+    ...Object.fromEntries(SLIDERS.map((s) => [s.key, +state[s.key].toFixed(3)])),
+  };
+  try { await navigator.clipboard.writeText(JSON.stringify(out, null, 2)); toast('Settings copied'); } catch { toast('Couldn’t copy'); }
+};
+$('#png').onclick = () => {
+  // The background alone at 1920×1080 (the title is HTML on top, left out on purpose).
+  draw(state, 1920, 1080, clock);
+  main.toBlob((b) => {
+    main.width = 1; // back to the cover's size on the next frame
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = `cover-${LOOKS[state.style].name.toLowerCase().replace(/\s+/g, '-')}.png`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast('Saved the background, 1920 × 1080');
+  });
+};
+let toastTimer = 0;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 1600); }
+
+// ── Loop: the cover every frame, the tiles at ~15 fps ────────────────────────────────────
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let clock = 24, last = performance.now(), lastTiles = 0;
+function renderOnce(now = performance.now()) {
+  const tiles = [...grid.children];
+  const box = $('#cover').getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const W = Math.max(384, Math.round(box.width * dpr)), H = Math.max(216, Math.round(box.height * dpr));
+  if (main.width !== W || main.height !== H) { main.width = W; main.height = H; }
+  if (now - lastTiles > 66) {
+    lastTiles = now;
+    for (const b of tiles) {
+      const cv = b.querySelector('canvas');
+      const r = cv.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > innerHeight) continue;
+      // Drawn into the bottom-left corner of the cover's canvas (GL's origin), copied out, then
+      // the cover is drawn over it in the same frame.
+      draw(b._st, cv.width, cv.height, clock, false);
+      cv.getContext('2d').drawImage(main, 0, H - cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height);
+    }
+  }
+  draw(state, W, H, clock, false);
+  if (now - lastRead > 400) { lastRead = now; readability(W, H); }
+}
+// The title's contrast with what is really behind it: the cover's pixels under the title's box,
+// sampled on a grid; the darkest-for-light-text (or lightest-for-dark-text) tenth decides.
+let lastRead = -1e9;
+const pix = new Uint8Array(4);
+function readability(W, H) {
+  const c = colours(state), text = c[2];
+  const cover = $('#cover').getBoundingClientRect(), box = $('#coverText').getBoundingClientRect();
+  if (!state.showText || !box.width) { $('#contrast').textContent = ''; return; }
+  const sx = W / cover.width, sy = H / cover.height, ratios = [];
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 6; j++) {
+    const x = Math.round((box.left - cover.left + box.width * (i + 0.5) / 12) * sx);
+    const y = Math.round((box.top - cover.top + box.height * (j + 0.5) / 6) * sy);
+    gl.readPixels(x, H - 1 - y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pix);
+    ratios.push(contrast([pix[0] / 255, pix[1] / 255, pix[2] / 255], text));
+  }
+  ratios.sort((a, b) => a - b);
+  const worst = ratios[Math.floor(ratios.length * 0.1)], plain = contrast(c[0], text);
+  $('#contrast').innerHTML = `Title on this background: <b>${worst.toFixed(1)}:1</b> at its weakest (plain background ${plain.toFixed(1)}:1)`
+    + (worst < 3 ? ' <span class="warn">· hard to read: raise “Calm behind title” or lower “Colour amount”</span>' : worst < 4.5 ? ' <span class="warn">· fine for the title, weak for the subtitle</span>' : '');
+}
+function loop(now) {
+  if (paused) return;
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (!reduce) clock += dt * state.speed;
+  renderOnce(now);
+  requestAnimationFrame(loop);
+}
+buildGrid();
+sync();
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
